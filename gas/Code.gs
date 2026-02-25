@@ -1,0 +1,1380 @@
+/**
+ * ATS Backend API (Google Apps Script)
+ *
+ * Script Properties Required:
+ * - SERVICE_ACCOUNT_EMAIL: JSONキーの client_email
+ * - SERVICE_ACCOUNT_PRIVATE_KEY: JSONキーの private_key
+ */
+
+const APPLICANTS_SHEET_NAME = 'Applicants';
+const STAFF_SHEET_NAME = 'Staff';
+const KPI_SHEET_NAME = 'KPI';
+
+// ─── ステータス・フェーズ定義（GAS側でも共通化） ─────────────────
+const STATUS_GROUPS = {
+  PHASE_B: ['社員情報未登録', '研修開始待ち', '研修中', '常駐前'],
+  AFTER_1ST_PASS: ['最終面接調整中', '最終面接待ち', '最終不合格', '最終前連絡不能', '社員情報未登録', '研修開始待ち', '研修中', '常駐前'],
+  FINAL_RES: ['最終面接調整中', '最終面接待ち', '最終不合格', '最終前連絡不能', '社員情報未登録', '研修開始待ち', '研修中', '常駐前'],
+  FINAL_INTERVIEW: ['最終面接待ち', '最終不合格', '最終前連絡不能', '社員情報未登録', '研修開始待ち', '研修中', '常駐前']
+};
+
+// ─────────────────────────────────────────────────────────────
+// エントリーポイント
+// ─────────────────────────────────────────────────────────────
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.action) {
+    return handleAction(e.parameter.action, e.parameter);
+  }
+  return ContentService.createTextOutput(JSON.stringify({ status: 'ATS API is running ✅', version: '2.0' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  try {
+    const params = JSON.parse(e.postData.contents);
+    Logger.log('[doPost] action=' + params.action + ' params=' + JSON.stringify(params));
+    return handleAction(params.action, params);
+  } catch (error) {
+    Logger.log('[doPost] parse error: ' + error.toString());
+    return jsonResponse({ error: error.toString() });
+  }
+}
+
+function handleAction(action, params) {
+  try {
+    Logger.log('[handleAction] action=' + action);
+    switch (action) {
+      case 'create_applicant':
+        const res = createApplicant(params.applicant);
+        syncKpiSheet(); // 作成時にKPI更新
+        return jsonResponse(res);
+      case 'get_slots':
+        return jsonResponse(getFreeBusySlots(params.emails, params.timeMin, params.timeMax));
+      case 'book_event':
+        const bookRes = bookEvent(
+          params.applicant_id,
+          params.assignee_email,
+          params.startTime,
+          params.endTime,
+          typeof params.applicant_info === 'string'
+            ? JSON.parse(params.applicant_info)
+            : params.applicant_info,
+          params.interview_type || 'first',  // 'first' or 'final'
+          params.admin_email
+        );
+        syncKpiSheet(); // 予約時（ステータス変更時）にKPI更新
+        return jsonResponse(bookRes);
+      case 'get_applicants':
+        return jsonResponse({ applicants: getApplicants(), kpiGoals: getKpiGoals() });
+      case 'get_staff':
+        return jsonResponse(getStaff());
+      case 'update_applicant':
+        const updateRes = updateApplicant(params.applicant_id, params.data);
+        syncKpiSheet(); // 更新時にKPI更新
+        return jsonResponse(updateRes);
+      case 'sync_kpi':
+        return jsonResponse({ status: 'success', data: syncKpiSheet() });
+      case 'set_kpi_goals':
+        return jsonResponse(setKpiGoals(params.monthStr, params.goals));
+      case 'start_onboarding':
+        return jsonResponse(startOnboarding(params.applicant_id, params.admin_email, params.admin_slack_id));
+      case 'debug':
+        return jsonResponse(debugInfo(params.assignee_email));
+      default:
+        return jsonResponse({ error: 'Unknown action: ' + action });
+    }
+  } catch (error) {
+    Logger.log('[handleAction] error: ' + error.toString() + '\n' + error.stack);
+    return jsonResponse({ error: error.toString(), stack: error.stack });
+  }
+}
+
+function jsonResponse(data) {
+  return ContentService.createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ─────────────────────────────────────────────────────────────
+// デバッグ・診断用（GASエディタから直接実行可能）
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * GASエディタから直接実行して動作確認できるテスト関数
+ * 実行後、ログ（Ctrl+Enter）で結果を確認してください
+ */
+function testCalendarAccess() {
+  const testEmail = 'k.shoda@vexum-ai.com'; // ← テストする面接官のメール
+  Logger.log('=== Calendar アクセステスト開始 ===');
+  Logger.log('対象: ' + testEmail);
+
+  try {
+    // 1. アクセストークン取得テスト
+    Logger.log('[1] アクセストークン取得中...');
+    const token = getAccessToken(testEmail);
+    Logger.log('[1] ✅ トークン取得成功: ' + token.substring(0, 20) + '...');
+
+    // 2. FreeBusy テスト
+    Logger.log('[2] FreeBusy クエリ実行中...');
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const busyResult = getFreeBusySlots([testEmail], now.toISOString(), tomorrow.toISOString());
+    Logger.log('[2] ✅ FreeBusy 成功。面接官数: ' + busyResult.interviewers.length);
+    busyResult.interviewers.forEach(function(email) {
+      Logger.log('  - ' + email + ': 埋まり=' + (busyResult.busySlots[email] || []).length + '件');
+    });
+
+    // 3. テストイベント作成
+    Logger.log('[3] テストイベント作成中...');
+    const startTime = new Date(now.getTime() + 2 * 60 * 60 * 1000); // 2時間後
+    startTime.setMinutes(0, 0, 0);
+    const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
+
+    const result = bookEvent(
+      'TEST-000',
+      testEmail,
+      startTime.toISOString(),
+      endTime.toISOString(),
+      { name: 'テスト応募者', email: 'test@example.com' }
+    );
+    Logger.log('[3] ✅ イベント作成成功!');
+    Logger.log('    MeetURL: ' + result.meet_url);
+    Logger.log('    EventID: ' + result.event_id);
+
+    Logger.log('=== テスト完了 ✅ ===');
+    return result;
+
+  } catch (error) {
+    Logger.log('=== テスト失敗 ❌ ===');
+    Logger.log('エラー: ' + error.toString());
+    Logger.log('スタック: ' + error.stack);
+    throw error;
+  }
+}
+
+/**
+ * ⚠️ Admin SDK の承認（権限許可）を強制的に引き起こすための関数
+ * これを GASエディタで選択して「実行」してください。
+ */
+function testAdminAuth() {
+  Logger.log('Workspace の権限確認を開始します...');
+  try {
+    // 権限を引き出すためのダミー呼び出し
+    AdminDirectory.Users.get('dummy@example.com');
+  } catch (e) {
+    Logger.log('権限チェック完了（このエラーは正常です）: ' + e.message);
+  }
+  Logger.log('承認が完了していれば成功です！');
+}
+
+/**
+ * Script Properties の設定確認
+ */
+function checkScriptProperties() {
+  const props = PropertiesService.getScriptProperties();
+  const saEmail = props.getProperty('SERVICE_ACCOUNT_EMAIL');
+  const saKey = props.getProperty('SERVICE_ACCOUNT_PRIVATE_KEY');
+  const interviewerEmails = props.getProperty('INTERVIEWER_EMAILS');
+
+  Logger.log('=== Script Properties 確認 ===');
+  Logger.log('SERVICE_ACCOUNT_EMAIL: ' + (saEmail ? '✅ 設定済み (' + saEmail + ')' : '❌ 未設定'));
+  Logger.log('SERVICE_ACCOUNT_PRIVATE_KEY: ' + (saKey ? '✅ 設定済み (' + saKey.length + '文字)' : '❌ 未設定'));
+  Logger.log('INTERVIEWER_EMAILS: ' + (interviewerEmails ? '✅ 設定済み (' + interviewerEmails + ')' : '❌ 未設定'));
+
+  if (saKey) {
+    const hasBegin = saKey.includes('-----BEGIN PRIVATE KEY-----');
+    const hasEnd = saKey.includes('-----END PRIVATE KEY-----');
+    const hasNewline = saKey.includes('\n');
+    const hasDoubleEscaped = saKey.includes('\\n');
+    Logger.log('  - BEGIN PRIVATE KEY ヘッダー: ' + (hasBegin ? '✅' : '❌ なし'));
+    Logger.log('  - END PRIVATE KEY フッター: ' + (hasEnd ? '✅' : '❌ なし'));
+    Logger.log('  - 改行文字(\\n): ' + (hasNewline ? '✅ 含む' : '❌ 含まない'));
+    Logger.log('  - \\\\n（二重エスケープ）: ' + (hasDoubleEscaped ? '⚠️ 含む → cleanupProperties() を実行してください' : '✅ 問題なし'));
+  }
+}
+
+/**
+ * API経由でのデバッグ情報返却
+ */
+function debugInfo(assigneeEmail) {
+  const props = PropertiesService.getScriptProperties();
+  const saEmail = props.getProperty('SERVICE_ACCOUNT_EMAIL');
+  const saKey = props.getProperty('SERVICE_ACCOUNT_PRIVATE_KEY');
+  const interviewerEmails = props.getProperty('INTERVIEWER_EMAILS');
+
+  const info = {
+    service_account_configured: !!(saEmail && saKey),
+    service_account_email: saEmail || '未設定',
+    private_key_length: saKey ? saKey.length : 0,
+    private_key_has_begin: saKey ? saKey.includes('-----BEGIN PRIVATE KEY-----') : false,
+    private_key_has_newline: saKey ? saKey.includes('\n') : false,
+    private_key_double_escaped: saKey ? saKey.includes('\\n') : false,
+    interviewer_emails: interviewerEmails || '未設定',
+    assignee_email: assigneeEmail || '未指定',
+    timestamp: new Date().toISOString(),
+  };
+
+  if (assigneeEmail && saEmail && saKey) {
+    try {
+      const token = getAccessToken(assigneeEmail);
+      info.token_test = '✅ 成功';
+      info.token_prefix = token.substring(0, 20) + '...';
+    } catch (e) {
+      info.token_test = '❌ 失敗: ' + e.message;
+    }
+  }
+
+  return info;
+}
+
+// ─────────────────────────────────────────────────────────────
+// スプレッドシート操作
+// ─────────────────────────────────────────────────────────────
+
+function getSpreadsheet() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function createApplicant(applicant) {
+  const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  const id = 'APP-' + new Date().getTime();
+  sheet.appendRow([
+    new Date(),
+    id,
+    applicant.name,
+    applicant.roman_alphabet || '',
+    applicant.email,
+    applicant.phone || '',
+    applicant.region || '',
+    applicant.recruiting_channel || '',
+    '1次面接調整中',
+    applicant.assignee_email || '',
+    '', // interview_date
+    '', // meet_url
+    ''  // event_id
+  ]);
+  return { id, status: 'success' };
+}
+
+function getApplicants() {
+  const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません。setup() を実行してください。');
+  const data = sheet.getDataRange().getValues();
+  const headers = data.shift();
+
+  // interview_date が入っていて status が「New」「1次面接調整中」のものは
+  // 「1次面接待ち」に自動補正する（スプレッドシートも同時に更新）
+  // final_interview_date が入っていて status が「最終面接調整中」のものは「最終面接待ち」に自動補正
+  const statusColIdx         = headers.indexOf('status');
+  const interviewColIdx      = headers.indexOf('interview_date');
+  const finalInterviewColIdx = headers.indexOf('final_interview_date');
+
+  return data.map((row, rowIndex) => {
+    const obj = {};
+    headers.forEach((h, i) => { 
+      let key = String(h || '').trim();
+      // 前方互換性・日本語対応のためのマッピング
+      if (key === '採用媒体' || key === 'recruiting channel') key = 'recruiting_channel';
+      obj[key] = row[i]; 
+    });
+
+    const currentStatus = statusColIdx >= 0 ? String(row[statusColIdx] || '').trim() : '';
+
+    // 1次面接: interview_date ありかつ まだ早段階なら「1次面接待ち」に
+    const hasInterviewDate = interviewColIdx >= 0 && row[interviewColIdx] && String(row[interviewColIdx]).trim() !== '';
+    if (hasInterviewDate && ['New', '1次面接調整中', ''].includes(currentStatus)) {
+      sheet.getRange(rowIndex + 2, statusColIdx + 1).setValue('1次面接待ち');
+      obj['status'] = '1次面接待ち';
+      Logger.log('[getApplicants] auto 1次面接待ち for id=' + obj['id']);
+    }
+
+    // 最終面接: final_interview_date ありかつ 最終面接調整中なら「最終面接待ち」に
+    const updatedStatus = String(obj['status'] || '').trim();
+    const hasFinalDate  = finalInterviewColIdx >= 0 && row[finalInterviewColIdx] && String(row[finalInterviewColIdx]).trim() !== '';
+    if (hasFinalDate && updatedStatus === '最終面接調整中') {
+      sheet.getRange(rowIndex + 2, statusColIdx + 1).setValue('最終面接待ち');
+      obj['status'] = '最終面接待ち';
+      Logger.log('[getApplicants] auto 最終面接待ち for id=' + obj['id']);
+    }
+
+    return obj;
+  });
+}
+
+function getStaff() {
+  const sheet = getSpreadsheet().getSheetByName(STAFF_SHEET_NAME);
+  if (!sheet) throw new Error('Staff シートが見つかりません。setup() を実行してください。');
+  const data = sheet.getDataRange().getValues();
+  const headers = data.shift();
+  return data.map(row => {
+    const obj = {};
+    headers.forEach((h, i) => { obj[h] = row[i]; });
+    return obj;
+  });
+}
+
+function updateApplicant(applicantId, data) {
+  const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  const allValues = sheet.getDataRange().getValues();
+  const headers = allValues[0]; // 1行目がヘッダー
+
+  // ヘッダー名 → 列インデックス（0始まり）のマップを作成
+  const colIndex = {};
+  headers.forEach((h, i) => { colIndex[String(h).trim()] = i; });
+
+  Logger.log('[updateApplicant] headers=' + JSON.stringify(headers));
+  Logger.log('[updateApplicant] applicantId=' + applicantId + ' data=' + JSON.stringify(data));
+
+  // IDが一致する行を検索
+  const idCol = colIndex['id'];
+  if (idCol === undefined) throw new Error('id 列が見つかりません');
+
+  for (let i = 1; i < allValues.length; i++) {
+    if (String(allValues[i][idCol]).trim() === String(applicantId).trim()) {
+      const rowNum = i + 1; // シートは1始まり
+
+      // ヘッダーに存在する列のみ更新（ハードコード廃止）
+      const updates = {
+        'status':           data.status,
+        'motivation':       data.motivation,
+        'grit':             data.grit,
+        'client_aptitude':  data.client_aptitude,
+        'intelligence_ai':  data.intelligence_ai,
+        'vexum_fit':        data.vexum_fit,
+        'attributes':       Array.isArray(data.attributes) ? JSON.stringify(data.attributes) : (data.attributes || ''),
+        'notes':            data.notes,
+      };
+
+      let updatedCount = 0;
+      for (const [key, value] of Object.entries(updates)) {
+        if (value !== undefined && value !== null && colIndex[key] !== undefined) {
+          sheet.getRange(rowNum, colIndex[key] + 1).setValue(value);
+          updatedCount++;
+          Logger.log('[updateApplicant] set ' + key + '=' + value + ' at col ' + (colIndex[key] + 1));
+        } else if (colIndex[key] === undefined) {
+          Logger.log('[updateApplicant] WARNING: column "' + key + '" not found in headers');
+        }
+      }
+
+      SpreadsheetApp.flush(); // 確実に書き込みを確定
+      Logger.log('[updateApplicant] 完了: ' + updatedCount + ' 列を更新しました (row=' + rowNum + ')');
+      return { status: 'updated', row: rowNum, updatedCount };
+    }
+  }
+
+  Logger.log('[updateApplicant] ERROR: Applicant ID not found: ' + applicantId);
+  throw new Error('Applicant ID not found: ' + applicantId);
+}
+
+// ─────────────────────────────────────────────────────────────
+// カレンダー操作（ドメイン全体の委任）
+// ─────────────────────────────────────────────────────────────
+
+function getFreeBusySlots(emails, timeMin, timeMax) {
+  Logger.log('[getFreeBusySlots] emails=' + JSON.stringify(emails));
+  Logger.log('[getFreeBusySlots] timeMin=' + timeMin + ' timeMax=' + timeMax);
+
+  if (!emails || emails.length === 0) {
+    throw new Error('emails リストが空です。');
+  }
+
+  const results = {};
+
+  emails.forEach(function(email) {
+    try {
+      const token = getAccessToken(email);
+
+      // ─── 1. 通常の時間帯 FreeBusy 取得 ─────────────────────────
+      const payload = { timeMin: timeMin, timeMax: timeMax, items: [{ id: email }] };
+      Logger.log('[getFreeBusySlots] FreeBusy リクエスト: ' + email);
+
+      const res = UrlFetchApp.fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + token },
+        payload: JSON.stringify(payload),
+        muteHttpExceptions: true
+      });
+      const rawText = res.getContentText();
+      Logger.log('[getFreeBusySlots] FreeBusy レスポンス[' + email + ']: ' + rawText);
+
+      const result = JSON.parse(rawText);
+      if (result.error) {
+        Logger.log('[getFreeBusySlots ERROR] APIエラー[' + email + ']: ' + result.error.message);
+        // 失敗時は「全時間埋まり」扱い（空き期待できないため）
+        results[email] = [{ start: timeMin, end: timeMax }];
+        return;
+      }
+
+      const busySlots = (result.calendars[email] && result.calendars[email].busy) || [];
+      Logger.log('[getFreeBusySlots] ' + email + ' FreeBusy件数=' + busySlots.length);
+
+      // ─── 2. 終日イベントを Calendar Events API で取得 ──────────
+      // freeBusy では終日イベントが返ってこないケースがあるため、
+      // Events API で singleEvents=true かつ isAllDay フィルタをかけて追加取得する
+      try {
+        const eventsUrl = 'https://www.googleapis.com/calendar/v3/calendars/'
+          + encodeURIComponent(email)
+          + '/events?singleEvents=true&orderBy=startTime'
+          + '&timeMin=' + encodeURIComponent(timeMin)
+          + '&timeMax=' + encodeURIComponent(timeMax)
+          + '&maxResults=2500';
+
+        const eventsRes = UrlFetchApp.fetch(eventsUrl, {
+          method: 'get',
+          headers: { Authorization: 'Bearer ' + token },
+          muteHttpExceptions: true
+        });
+        const eventsData = JSON.parse(eventsRes.getContentText());
+
+        if (!eventsData.error && eventsData.items) {
+          eventsData.items.forEach(function(ev) {
+            // start.date が存在するもの = 終日イベント（start.dateTime は時間指定イベント）
+            if (ev.start && ev.start.date && !ev.start.dateTime) {
+              const dayStr = ev.start.date; // 例: "2026-02-24"
+              const endDayStr = ev.end && ev.end.date ? ev.end.date : dayStr;
+
+              // その日の 00:00:00 〜 24:00:00 JST (= UTC -9h) をbusyとして追加
+              // start.date は日付文字列なので、YYYY-MM-DDT00:00:00+09:00 として扱う
+              const startMs  = new Date(dayStr + 'T00:00:00+09:00').getTime();
+              const endMs    = new Date(endDayStr + 'T00:00:00+09:00').getTime(); // 終日イベントのendは翌日
+
+              busySlots.push({
+                start: new Date(startMs).toISOString(),
+                end:   new Date(endMs).toISOString()
+              });
+              Logger.log('[getFreeBusySlots] 終日イベント検出: ' + email + ' day=' + dayStr + '〜' + endDayStr + ' title=' + (ev.summary || '(無題)'));
+            }
+          });
+        } else if (eventsData.error) {
+          Logger.log('[getFreeBusySlots] Events API エラー[' + email + ']: ' + eventsData.error.message);
+        }
+      } catch (evErr) {
+        // 終日イベント取得失敗は警告に留め、FreeBusyの結果は使う
+        Logger.log('[getFreeBusySlots] 終日イベント取得失敗（無視）[' + email + ']: ' + evErr.toString());
+      }
+
+      results[email] = busySlots;
+    } catch (e) {
+      Logger.log('[getFreeBusySlots EXCEPTION] ' + email + ': ' + e.toString());
+      // 例外時も「全時間埋まり」扱い
+      results[email] = [{ start: timeMin, end: timeMax }];
+    }
+  });
+
+  Logger.log('[getFreeBusySlots] 完了: ' + JSON.stringify(results));
+  return {
+    interviewers: emails,
+    busySlots: results
+  };
+}
+
+
+
+function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo, interviewType, adminEmail) {
+  Logger.log('[bookEvent] applicantId=' + applicantId + ' assignee=' + assigneeEmail + ' type=' + interviewType);
+
+  const isFinal = (interviewType === 'final');
+
+  // 実時間とブロック時間
+  const actualStart = new Date(startTime);
+  const actualEnd = new Date(endTime);
+  const blockStart = new Date(actualStart.getTime() - 15 * 60000);
+  const blockEnd = new Date(actualEnd.getTime() + 15 * 60000);
+
+  // ─────────────────────────────────────────────────────────────
+  // 【重要】最終バリデーション：予約作成の直前に再度空きを確認
+  // ─────────────────────────────────────────────────────────────
+  const checkToken = getAccessToken(assigneeEmail);
+  const fbRes = UrlFetchApp.fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + checkToken },
+    payload: JSON.stringify({ timeMin: blockStart.toISOString(), timeMax: blockEnd.toISOString(), items: [{ id: assigneeEmail }] }),
+    muteHttpExceptions: true
+  });
+  const fbData = JSON.parse(fbRes.getContentText());
+  const busySlots = (fbData.calendars && fbData.calendars[assigneeEmail] && fbData.calendars[assigneeEmail].busy) || [];
+  
+  if (busySlots.length > 0) {
+    throw new Error('タッチの差でこの枠の予約が埋まってしまいました。別の日程を選択してください。');
+  }
+
+  const token = getAccessToken(assigneeEmail);
+  const url = 'https://www.googleapis.com/calendar/v3/calendars/'
+    + encodeURIComponent(assigneeEmail)
+    + '/events?conferenceDataVersion=1&sendUpdates=all';
+
+  const eventTitle = isFinal
+    ? '【最終面接】' + applicantInfo.name + 'さん'
+    : '【1次面接】' + applicantInfo.name + 'さん';
+
+  // メインの面接イベント（応募者も招待）
+  const event = {
+    summary: eventTitle,
+    description: '応募者: ' + applicantInfo.name + '\nEmail: ' + applicantInfo.email,
+    start: { dateTime: startTime, timeZone: 'Asia/Tokyo' },
+    end: { dateTime: endTime, timeZone: 'Asia/Tokyo' },
+    attendees: [
+      { email: assigneeEmail }
+    ],
+    conferenceData: {
+      createRequest: {
+        requestId: 'ats-' + Date.now(),
+        conferenceSolutionKey: { type: 'hangoutsMeet' }
+      }
+    }
+  };
+
+  if (applicantInfo && applicantInfo.email) {
+    event.attendees.push({ email: applicantInfo.email });
+  }
+  if (adminEmail) {
+    event.attendees.push({ email: adminEmail });
+  }
+
+  Logger.log('[bookEvent] posting event: ' + eventTitle);
+  const res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify(event),
+    muteHttpExceptions: true
+  });
+
+  const result = JSON.parse(res.getContentText());
+  Logger.log('[bookEvent] result: ' + JSON.stringify(result));
+
+  if (result.error) {
+    throw new Error('Calendar API Error [' + result.error.code + ']: ' + result.error.message
+      + ' / errors: ' + JSON.stringify(result.error.errors));
+  }
+
+
+  // スプレッドシート更新（TEST- から始まるIDはスキップ）
+  if (applicantId && !applicantId.startsWith('TEST-')) {
+    const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0];
+    const colIndex = {};
+    headers.forEach((h, i) => { colIndex[String(h).trim()] = i; });
+
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][colIndex['id'] ?? 0]).trim() === String(applicantId).trim()) {
+        const rowNum = i + 1;
+
+        if (isFinal) {
+          // 最終面接列（R列以降）に書き込む
+          const newStatus = '最終面接待ち';
+          if (colIndex['status'] !== undefined)                sheet.getRange(rowNum, colIndex['status'] + 1).setValue(newStatus);
+          if (colIndex['final_assignee_email'] !== undefined)  sheet.getRange(rowNum, colIndex['final_assignee_email'] + 1).setValue(assigneeEmail);
+          if (colIndex['final_interview_date'] !== undefined)  sheet.getRange(rowNum, colIndex['final_interview_date'] + 1).setValue(startTime);
+          if (colIndex['final_meet_url'] !== undefined)        sheet.getRange(rowNum, colIndex['final_meet_url'] + 1).setValue(result.hangoutLink || '');
+          if (colIndex['final_event_id'] !== undefined)        sheet.getRange(rowNum, colIndex['final_event_id'] + 1).setValue(result.id);
+        } else {
+          // 1次面接列
+          const newStatus = '1次面接待ち';
+          if (colIndex['status'] !== undefined)          sheet.getRange(rowNum, colIndex['status'] + 1).setValue(newStatus);
+          if (colIndex['assignee_email'] !== undefined)  sheet.getRange(rowNum, colIndex['assignee_email'] + 1).setValue(assigneeEmail);
+          if (colIndex['interview_date'] !== undefined)  sheet.getRange(rowNum, colIndex['interview_date'] + 1).setValue(startTime);
+          if (colIndex['meet_url'] !== undefined)        sheet.getRange(rowNum, colIndex['meet_url'] + 1).setValue(result.hangoutLink || '');
+          if (colIndex['event_id'] !== undefined)        sheet.getRange(rowNum, colIndex['event_id'] + 1).setValue(result.id);
+        }
+
+        SpreadsheetApp.flush();
+        break;
+      }
+    }
+  }
+
+  return {
+    status: 'booked',
+    meet_url: result.hangoutLink || '',
+    event_id: result.id
+  };
+
+  // 応募者に確認メールを送信（予約後）
+  if (applicantInfo && applicantInfo.email && result.hangoutLink) {
+    try {
+      const startDate = new Date(startTime);
+      const endDate = new Date(endTime);
+      const dateStr = Utilities.formatDate(startDate, 'Asia/Tokyo', 'yyyy年MM月dd日(EEE) HH:mm');
+      const endTimeStr = Utilities.formatDate(endDate, 'Asia/Tokyo', 'HH:mm');
+      MailApp.sendEmail({
+        to: applicantInfo.email,
+        subject: '[面接日程確定] ' + dateStr + ' ️ ' + endTimeStr + ' の面接のご案内',
+        htmlBody: [
+          '<p>' + (applicantInfo.name || '廿名') + ' 様</p>',
+          '<p>この度は応募いただき誠にありがとうございます。<br/>以下の日程で面接が確定いたしました。</p>',
+          '<table style="border-collapse:collapse;margin:16px 0;">' ,
+          '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">日時</td><td style="padding:6px 12px;">' + dateStr + ' 〜 ' + endTimeStr + '</td></tr>',
+          '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">形式</td><td style="padding:6px 12px;">オンライン（Google Meet）</td></tr>',
+          '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">Meet URL</td><td style="padding:6px 12px;"><a href="' + result.hangoutLink + '">' + result.hangoutLink + '</a></td></tr>',
+          '</table>',
+          '<p>当日は上記のMeetリンクよりご参加ください。</p>',
+          '<p>どうぞよろしくお願いたします。</p>'
+        ].join('\n')
+      });
+      Logger.log('[bookEvent] 応募者へ確認メール送信完了: ' + applicantInfo.email);
+    } catch (mailErr) {
+      Logger.log('[bookEvent] メール送信失敗（予約自体は成功）: ' + mailErr.toString());
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// OAuth2 / JWT（ドメイン委任なりすまし）
+// ─────────────────────────────────────────────────────────────
+
+function getAccessToken(userEmail) {
+  const props = PropertiesService.getScriptProperties();
+  const saEmail = props.getProperty('SERVICE_ACCOUNT_EMAIL');
+  const rawKey = props.getProperty('SERVICE_ACCOUNT_PRIVATE_KEY');
+
+  if (!saEmail) throw new Error('Script Property "SERVICE_ACCOUNT_EMAIL" が設定されていません');
+  if (!rawKey) throw new Error('Script Property "SERVICE_ACCOUNT_PRIVATE_KEY" が設定されていません');
+
+  // Step1: \\n → 実改行に変換（何重エスケープでも対応）
+  let saKey = rawKey;
+  let prev;
+  do {
+    prev = saKey;
+    saKey = saKey.replace(/\\n/g, '\n');
+  } while (saKey !== prev);
+  saKey = saKey.replace(/\r/g, '');
+
+  // Step2: PEM形式を再構築（base64部分だけ抽出して正しいヘッダーで囲む）
+  // → これにより改行増減・スペース混入など無効なキーによる『無効な引数: key』を完全に解決
+  const headerMatch = saKey.match(/-----BEGIN PRIVATE KEY-----/);
+  const footerMatch = saKey.match(/-----END PRIVATE KEY-----/);
+  if (!headerMatch || !footerMatch) {
+    throw new Error('PRIVATE_KEY の形式不正: BEGIN/ENDヘッダーが見つかりません。文字数=' + saKey.length);
+  }
+  const base64Body = saKey
+    .replace(/-----BEGIN PRIVATE KEY-----/, '')
+    .replace(/-----END PRIVATE KEY-----/, '')
+    .replace(/\s/g, '');  // 全ての空白・改行を除去して純粉base64に
+  // 64文字ごと改行を挿入してPEMを再構築
+  const chunked = base64Body.match(/.{1,64}/g).join('\n');
+  saKey = '-----BEGIN PRIVATE KEY-----\n' + chunked + '\n-----END PRIVATE KEY-----\n';
+
+  Logger.log('[getAccessToken] key 再構築完了 length=' + saKey.length + ' user=' + userEmail);
+
+  const scopes = [
+    'https://www.googleapis.com/auth/calendar',
+    'https://www.googleapis.com/auth/calendar.events',
+    'https://www.googleapis.com/auth/calendar.freebusy'
+  ].join(' ');
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = Utilities.base64EncodeWebSafe(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = Utilities.base64EncodeWebSafe(JSON.stringify({
+    iss: saEmail,
+    sub: userEmail,
+    scope: scopes,
+    aud: 'https://oauth2.googleapis.com/token',
+    exp: now + 3600,
+    iat: now
+  }));
+
+  const sig = Utilities.base64EncodeWebSafe(
+    Utilities.computeRsaSha256Signature(header + '.' + claim, saKey)
+  );
+  const jwt = header + '.' + claim + '.' + sig;
+
+  Logger.log('[getAccessToken] JWT作成完了。トークン取得中...');
+  const tokenRes = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post',
+    contentType: 'application/x-www-form-urlencoded',
+    payload: {
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt
+    },
+    muteHttpExceptions: true
+  });
+
+  const tokenResult = JSON.parse(tokenRes.getContentText());
+  Logger.log('[getAccessToken] tokenResult: ' + JSON.stringify(tokenResult));
+
+  if (tokenResult.error) {
+    throw new Error('OAuth Error: ' + tokenResult.error + ' - ' + tokenResult.error_description);
+  }
+  return tokenResult.access_token;
+}
+
+// ─────────────────────────────────────────────────────────────
+// プロパティ自動整形（一度だけGASエディタで実行してください）
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Script Properties の値を読み込んでフォーマットを整えて保存し直す。
+ * ハードコーディングは一切せず、管理画面への入力値を正規化するだけ。
+ * 
+ * 必要な操作：
+ * 1. この関数を選択して「実行（▷）」ボタンを押すだけ。
+ * 2. その後 GASを「新バージョン」で再デプロイ。
+ */
+function cleanupProperties() {
+  const props = PropertiesService.getScriptProperties();
+  const allProps = props.getProperties();
+  let log = '=== cleanupProperties 実行結果 ===\n';
+
+  // 1. PRIVATE_KEY の改行コードを修正（何重エスケープでも対応）
+  const rawKey = allProps['SERVICE_ACCOUNT_PRIVATE_KEY'];
+  if (rawKey) {
+    let fixedKey = rawKey;
+    while (fixedKey.includes('\\n')) {
+      fixedKey = fixedKey.replace(/\\n/g, '\n');
+    }
+    props.setProperty('SERVICE_ACCOUNT_PRIVATE_KEY', fixedKey);
+    const hasNewline = fixedKey.includes('\n');
+    log += 'SERVICE_ACCOUNT_PRIVATE_KEY: ' + (hasNewline ? '✅ 改行コード修正済み' : '⚠️ 改行がまだない - 元のJSONから再コピーしてください') + '\n';
+  } else {
+    log += 'SERVICE_ACCOUNT_PRIVATE_KEY: ❌ 未設定\n';
+  }
+
+  // 2. INTERVIEWER_EMAILS の空白・全角文字・余分なスペースを整理
+  const rawEmails = allProps['INTERVIEWER_EMAILS'];
+  if (rawEmails) {
+    const cleanEmails = rawEmails
+      .replace(/　/g, ' ')      // 全角スペースを半角に
+      .split(',')
+      .map(function(e) { return e.trim(); })
+      .filter(function(e) { return e.length > 0; })
+      .join(',');
+    props.setProperty('INTERVIEWER_EMAILS', cleanEmails);
+    log += 'INTERVIEWER_EMAILS: ✅ 整形済み → ' + cleanEmails + '\n';
+  } else {
+    log += 'INTERVIEWER_EMAILS: ❌ 未設定 - GASのスクリプトプロパティに設定してください\n';
+  }
+
+  Logger.log(log);
+  Logger.log('✅ 完了。次: 「デプロイ」→「デプロイを管理」→「新バージョンで更新」を実行してください。');
+}
+
+// ─────────────────────────────────────────────────────────────
+// 初期セットアップ（一度だけ実行）
+// ─────────────────────────────────────────────────────────────
+
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const requiredHeaders = [
+    'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel', 'status', 'assignee_email', 'interview_date', 'meet_url', 'event_id',
+    'motivation', 'grit', 'client_aptitude', 'intelligence_ai', 'vexum_fit', 'attributes', 'notes',
+    'final_assignee_email', 'final_interview_date', 'final_meet_url', 'final_event_id'
+  ];
+
+  let appSheet = ss.getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!appSheet) {
+    appSheet = ss.insertSheet(APPLICANTS_SHEET_NAME);
+    appSheet.appendRow(requiredHeaders);
+    Logger.log('✅ Applicants シートを作成しました');
+  } else {
+    // 既存シートのヘッダーを確認して不足分を追加
+    const currentHeaders = appSheet.getRange(1, 1, 1, appSheet.getLastColumn()).getValues()[0];
+    if (currentHeaders.length < requiredHeaders.length) {
+      appSheet.getRange(1, 1, 1, requiredHeaders.length).setValues([requiredHeaders]);
+      Logger.log('✅ Applicants シートのヘッダーを更新しました');
+    }
+  }
+  let staffSheet = ss.getSheetByName(STAFF_SHEET_NAME);
+  if (!staffSheet) {
+    staffSheet = ss.insertSheet(STAFF_SHEET_NAME);
+    staffSheet.appendRow(['staff_name', 'staff_email']);
+    staffSheet.appendRow(['担当者', 'k.shoda@vexum-ai.com']);
+    Logger.log('✅ Staff シートを作成しました');
+  }
+
+  let kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
+  if (!kpiSheet) {
+    kpiSheet = ss.insertSheet(KPI_SHEET_NAME);
+    const kpiRows = [
+      ['月', '2024/02'],
+      ['項目', '目標', '実績', '％'],
+      ['応募数'],
+      ['一次予約数'],
+      ['一次面接数'],
+      ['一次合格数'],
+      ['最終予約数'],
+      ['最終面接数'],
+      ['最終合格数'],
+      [''],
+      ['一次面接設定率'],
+      ['一次面接通過率'],
+      ['最終面接通過率'],
+      ['一次不合格率'],
+      ['最終不合格率'],
+      ['一次前離脱率']
+    ];
+    kpiSheet.getRange(1, 1, kpiRows.length, 4).setValues(kpiRows);
+    Logger.log('✅ KPI シートを作成しました');
+  }
+
+  Logger.log('🎉 セットアップ完了！');
+}
+
+/**
+ * 応募者データからKPIを算出し、スプレッドシートの「KPI」シートを更新する
+ */
+function syncKpiSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const appSheet = ss.getSheetByName(APPLICANTS_SHEET_NAME);
+  const kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
+  if (!appSheet || !kpiSheet) return { error: 'Sheet not found' };
+
+  const appData = appSheet.getDataRange().getValues();
+  const headers = appData.shift();
+  const createdAtIdx = headers.indexOf('created_at');
+  const statusIdx = headers.indexOf('status');
+
+  // 月ごとの集計
+  const monthlyData = {};
+  appData.forEach(row => {
+    const date = row[createdAtIdx];
+    if (!date || !(date instanceof Date)) return;
+    const monthKey = Utilities.formatDate(date, "GMT+9", "yyyy/MM");
+    if (!monthlyData[monthKey]) {
+      monthlyData[monthKey] = {
+        all: 0, res1: 0, interview1: 0, pass1: 0, resFinal: 0, interviewFinal: 0, passFinal: 0, 
+        fail1: 0, failFinal: 0, dropBefore1: 0
+      };
+    }
+    const stats = monthlyData[monthKey];
+    const status = String(row[statusIdx] || '').trim();
+
+    stats.all++;
+    if (status !== '1次前連絡不能') stats.res1++;
+    if (!['1次面接調整中', '1次前連絡不能'].includes(status)) stats.interview1++;
+    if (STATUS_GROUPS.AFTER_1ST_PASS.includes(status)) stats.pass1++;
+    if (STATUS_GROUPS.FINAL_RES.includes(status)) stats.resFinal++;
+    if (STATUS_GROUPS.FINAL_INTERVIEW.includes(status)) stats.interviewFinal++;
+    if (STATUS_GROUPS.PHASE_B.includes(status)) stats.passFinal++;
+    
+    if (status === '1次不合格') stats.fail1++;
+    if (status === '最終不合格') stats.failFinal++;
+    if (status === '1次前連絡不能') stats.dropBefore1++;
+  });
+
+  // KPIシートの更新
+  const kpiData = kpiSheet.getDataRange().getValues();
+  const monthRow = kpiData[0]; // 1行目が月ヘッダーを想定
+  const currentMonth = Utilities.formatDate(new Date(), "GMT+9", "yyyy/MM");
+  
+  // 現在の月の列を探す（B列目以降、3列おき「目標/実績/％」を想定）
+  let colIdx = -1;
+  for (let j = 1; j < monthRow.length; j++) {
+    if (monthRow[j] === currentMonth) {
+      colIdx = j + 2; // 「実績」列 (目標=j+1, 実績=j+2)
+      break;
+    }
+  }
+
+  // 見つからなければ新しい列を追加
+  if (colIdx === -1) {
+    colIdx = kpiSheet.getLastColumn() + 2; 
+    kpiSheet.getRange(1, colIdx - 1).setValue(currentMonth);
+    kpiSheet.getRange(2, colIdx - 1, 1, 3).setValues([['目標', '実績', '％']]);
+  }
+
+  const s = monthlyData[currentMonth] || { all: 0, res1: 0, interview1: 0, pass1: 0, resFinal: 0, interviewFinal: 0, passFinal: 0, fail1: 0, failFinal: 0, dropBefore1: 0 };
+  
+  // 各項目の行番号を検索して書き込み（項目名でマッチング）
+  const updateMap = {
+    '応募数': s.all,
+    '一次予約数': s.res1,
+    '一次面接数': s.interview1,
+    '一次合格数': s.pass1,
+    '最終予約数': s.resFinal,
+    '最終面接数': s.interviewFinal,
+    '最終合格数': s.passFinal,
+    '一次面接設定率': s.all > 0 ? (s.res1 / s.all) : 0,
+    '一次面接通過率': s.interview1 > 0 ? (s.pass1 / s.interview1) : 0,
+    '最終面接通過率': s.interviewFinal > 0 ? (s.passFinal / s.interviewFinal) : 0,
+    '一次不合格率': s.interview1 > 0 ? (s.fail1 / s.interview1) : 0,
+    '最終不合格率': s.interviewFinal > 0 ? (s.failFinal / s.interviewFinal) : 0,
+    '一次前離脱率': s.all > 0 ? (s.dropBefore1 / s.all) : 0
+  };
+
+  for (let i = 0; i < kpiData.length; i++) {
+    const label = String(kpiData[i][0]).trim();
+    if (updateMap[label] !== undefined) {
+      const cell = kpiSheet.getRange(i + 1, colIdx);
+      cell.setValue(updateMap[label]);
+      // %の項目ならフォーマット変更
+      if (label.includes('率')) {
+        cell.setNumberFormat('0.0%');
+      }
+    }
+  }
+
+  return monthlyData;
+}
+
+/**
+ * KPIシートから各月の目標値を取得する
+ */
+function getKpiGoals() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
+  if (!kpiSheet) return {};
+
+  const data = kpiSheet.getDataRange().getValues();
+  if (data.length < 2) return {};
+
+  const monthRow = data[0]; 
+  const result = {};
+
+  // 列を走査して月を見つける（1行目）
+  for (let j = 1; j < monthRow.length; j++) {
+    let rawMonth = monthRow[j];
+    if (rawMonth) {
+      if (rawMonth instanceof Date) {
+        rawMonth = Utilities.formatDate(rawMonth, "GMT+9", "yyyy/MM");
+      }
+      const monthStr = String(rawMonth).trim().replace('/', '-'); // yyyy-MM形式
+      
+      const goals = {};
+      // 3行目以降のラベルと目標値(j列目)のペアを取得
+      for (let i = 2; i < data.length; i++) {
+        const label = String(data[i][0]).trim();
+        const goalValue = data[i][j];
+        if (label && goalValue !== '' && goalValue !== undefined) {
+          goals[label] = goalValue;
+        }
+      }
+      result[monthStr] = goals;
+    }
+  }
+  
+  return result;
+}
+
+/**
+ * KPIシートに各月の目標値を保存・更新する
+ * @param {string} monthStr - 'yyyy-MM' 形式
+ * @param {object} goals - { '応募数': 100, 'Wantedly': 50, ... }
+ */
+function setKpiGoals(monthStr, goals) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
+  if (!kpiSheet) throw new Error('KPIシートが見つかりません');
+
+  const formattedMonth = monthStr.replace('-', '/'); // 'yyyy/MM'
+
+  let data = kpiSheet.getDataRange().getValues();
+  let monthRow = data[0];
+  let targetColIdx = -1;
+
+  // 1行目から該当月を検索
+  for (let j = 1; j < monthRow.length; j++) {
+    let rawMonth = monthRow[j];
+    if (rawMonth) {
+      if (rawMonth instanceof Date) {
+        rawMonth = Utilities.formatDate(rawMonth, "GMT+9", "yyyy/MM");
+      }
+      if (String(rawMonth).trim() === formattedMonth) {
+        targetColIdx = j + 1; // Googleスプレッドシートは1-indexed (配列index j は j+1 列目)
+        break;
+      }
+    }
+  }
+
+  // 月の列がなければ新規作成
+  if (targetColIdx === -1) {
+    targetColIdx = kpiSheet.getLastColumn() + 1;
+    // ヘッダ行を追加
+    kpiSheet.getRange(1, targetColIdx).setValue(formattedMonth);
+    kpiSheet.getRange(2, targetColIdx, 1, 3).setValues([['目標', '実績', '％']]);
+    
+    // データ再取得
+    SpreadsheetApp.flush();
+    data = kpiSheet.getDataRange().getValues();
+  }
+
+  // 既存のラベル（A列）の行番号をマップ化
+  const labelRowMap = {};
+  for (let i = 2; i < data.length; i++) {
+    const label = String(data[i][0]).trim();
+    if (label) {
+      labelRowMap[label] = i + 1; // 1-indexed
+    }
+  }
+
+  // goalsをループして書き込み
+  for (const [key, value] of Object.entries(goals)) {
+    let rowNum = labelRowMap[key];
+    if (!rowNum) {
+      // ラベルが存在しない場合は最終行に追加
+      rowNum = kpiSheet.getLastRow() + 1;
+      kpiSheet.getRange(rowNum, 1).setValue(key);
+      labelRowMap[key] = rowNum; // キャッシュ更新
+    }
+    kpiSheet.getRange(rowNum, targetColIdx).setValue(value);
+  }
+
+  SpreadsheetApp.flush();
+  return { status: 'success', month: monthStr, updatedKeys: Object.keys(goals) };
+}
+
+// ====================================================
+// オンボーディング自動化機能 (startOnboarding)
+// ====================================================
+// ====================================================
+function startOnboarding(applicantId, adminEmail, adminSlackId) {
+  try {
+    const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0];
+    const colIndex = {};
+    headers.forEach((h, i) => { colIndex[String(h).trim()] = i; });
+
+    let targetRow = null;
+    let targetObj = {};
+    for (let i = 1; i < data.length; i++) {
+       if (String(data[i][colIndex['id'] ?? 0]).trim() === String(applicantId).trim()) {
+           targetRow = i + 1;
+           headers.forEach((h, j) => { targetObj[h] = data[i][j]; });
+           break;
+       }
+    }
+
+    if (!targetRow) {
+      throw new Error('指定された応募者が見つかりません: ' + applicantId);
+    }
+
+    var fullNameJa = (targetObj['name'] || '').toString().trim();
+    // note: In page.tsx and getApplicants, it's mapped to roman_alphabet (but user said CDE, maybe D is 'roman_alphabet')
+    var fullNameRomaji = (targetObj['roman_alphabet'] || '').toString().trim();
+    var personalEmail = (targetObj['email'] || '').toString().trim();
+
+    if (!fullNameRomaji) {
+       throw new Error('名前（ローマ字）が登録されていません。');
+    }
+
+    var partsJa = fullNameJa.split(/[\s　]+/);
+    var lastNameJa = partsJa[0] || '';
+    var firstNameJa = partsJa[1] || '';
+
+    var partsRomaji = fullNameRomaji.split(/[\s　]+/);
+    var lastNameRomaji = partsRomaji[0] || '';
+    var firstNameRomaji = partsRomaji[1] || '';
+
+    Logger.log('[INFO] オンボーディング開始: ' + firstNameRomaji + ' ' + lastNameRomaji);
+
+    var email = generateEmailAddress(firstNameRomaji, lastNameRomaji);
+    var password = generatePassword();
+    
+    // AdminDirectory is an Advanced Service. We need to check if AdminDirectory is enabled in appsscript.json.
+    // Assuming the user has it enabled, or they will be prompted.
+    var userCreated = createWorkspaceAccount(
+      email, firstNameRomaji, lastNameRomaji, firstNameJa, lastNameJa, password
+    );
+
+    if (!userCreated) {
+      throw new Error('Workspace アカウント作成に失敗しました。詳細なエラーはGAS実行ログを確認してください。');
+    }
+
+    var slackInvited = inviteToSlack(email);
+
+    var emailResult = sendLoginInfoToPersonalEmail(personalEmail, {
+      name: (lastNameJa || lastNameRomaji) + ' ' + (firstNameJa || firstNameRomaji),
+      email: email,
+      password: password,
+      slackInvited: slackInvited
+    }, adminEmail);
+
+    if (emailResult.error) {
+       throw new Error('Workspaceは作成できましたが、メール送信でエラーが発生しました: ' + emailResult.error);
+    }
+    var emailSent = emailResult.success;
+
+    notifyAccountant({
+      lastNameRomaji: lastNameRomaji,
+      firstNameRomaji: firstNameRomaji,
+      lastNameJa: lastNameJa,
+      firstNameJa: firstNameJa,
+      personalEmail: personalEmail,
+      workspaceEmail: email,
+      workspaceCreated: !!userCreated,
+      slackInvited: !!slackInvited,
+      loginEmailSent: emailSent
+    }, adminSlackId);
+
+    logAction('オンボーディング完了', { email, name: fullNameJa, status: 'SUCCESS' });
+    
+    // リクエスト通り、オンボーディングが完了してもステータスは「社員情報登録中」のままとする
+    // (自動で「入社・研修中」などには変更しない)
+    return { success: true, workspaceEmail: email, slackInvited, emailSent };
+  } catch(error) {
+     Logger.log('[CRITICAL ERROR] startOnboarding: ' + error.message);
+     throw error;
+  }
+}
+
+function sendLoginInfoToPersonalEmail(personalEmail, creds, adminEmail) {
+  var toEmail = personalEmail || adminEmail;
+  if (!toEmail) return { success: false, error: "送信先のメールアドレスがありません（個人アドレスも管理者アドレスも未設定）" };
+
+  var subject = '【重要】アカウント発行のお知らせ / Your New Login Information';
+  var inviteUrl = getProperty('SLACK_INVITE_URL');
+  var portalUrl = getProperty('PORTAL_URL') || getProperty('REGISTRATION_APP_URL') || '';
+  if (portalUrl && creds.email) {
+    var separator = portalUrl.indexOf('?') !== -1 ? '&' : '?';
+    portalUrl += separator + 'email=' + encodeURIComponent(creds.email);
+  }
+  var slackInstruction = '';
+
+  if (creds.slackInvited) {
+    slackInstruction = '2. Slack から招待メールが届いている場合は「参加」ボタンを押してください\n' +
+                       '   (届いていない場合は、ログイン後に管理者に連絡するか、以下の招待リンクを試してください)';
+  } else {
+    slackInstruction = '2. 以下のリンクから Slack ワークスペースに参加してください\n' +
+                       '   > Slack 参加リンク:\n' +
+                       '   ' + (inviteUrl || '（管理者に招待リンクを確認してください）');
+  }
+
+  var body = creds.name + ' さん\n\n' +
+    '入社おめでとうございます！\n' +
+    '業務で使用する Google Workspace アカウントを発行しました。\n' +
+    '以下の情報を使ってログインし、Slack への参加と社員登録を進めてください。\n\n' +
+    '--------------------------------------------------\n' +
+    '■ Google Workspace ログイン情報\n' +
+    '--------------------------------------------------\n' +
+    'ID (Email): ' + creds.email + '\n' +
+    '初期パスワード: ' + creds.password + '\n' +
+    'ログインURL: https://accounts.google.com/signin\n\n' +
+    '※ 初回ログイン時にパスワードの変更が求められます。\n\n' +
+    '--------------------------------------------------\n' +
+    '■ 次のステップ\n' +
+    '--------------------------------------------------\n' +
+    '1. 上記 ID で Google にログインしてください\n' +
+    slackInstruction + '\n' +
+    '3. 以下のポータルサイトにアクセスし、社員情報を登録してください\n\n' +
+    '> オンボーディングポータル:\n' +
+    (portalUrl || '（管理者に確認してください）') + '\n\n' +
+    '不明な点があれば、このメールに返信するか、Slack で担当者にご連絡ください。\n' +
+    'よろしくお願いいたします。';
+
+  try {
+    var options = {};
+    if (personalEmail && adminEmail && personalEmail !== adminEmail) {
+      options.bcc = adminEmail;
+    }
+    GmailApp.sendEmail(toEmail, subject, body, options);
+    Logger.log('[INFO] 個人メール/管理者へ通知送信成功: ' + toEmail);
+    return { success: true };
+  } catch (e) {
+    Logger.log('[ERROR] 個人メール通知送信失敗: ' + e.message);
+    return { success: false, error: e.message };
+  }
+}
+
+function notifyAccountant(data, adminSlackId) {
+  var accountantSlackId = adminSlackId || getProperty('ACCOUNTANT_SLACK_ID');
+  if (!accountantSlackId) return false;
+
+  try {
+    var blocks = [
+      {
+        type: 'header',
+        text: { type: 'plain_text', text: '📝 【契約書送付依頼】新入社員オンボーディング完了', emoji: true }
+      },
+      {
+        type: 'section',
+        text: { type: 'mrkdwn', text: '以下の新入社員のWorkspace等アカウント発行が完了しました。\n対象者へ契約書の送付手配をお願いいたします。' }
+      },
+      {
+        type: 'section',
+        fields: [
+          { type: 'mrkdwn', text: '*氏名（日本語）*\n' + (data.lastNameJa || '-') + ' ' + (data.firstNameJa || '-') },
+          { type: 'mrkdwn', text: '*氏名（ローマ字）*\n' + data.firstNameRomaji + ' ' + data.lastNameRomaji }
+        ]
+      },
+      {
+        type: 'section',
+        fields: [
+          { type: 'mrkdwn', text: '*個人メールアドレス*\n' + (data.personalEmail || '（未入力）') }
+        ]
+      }
+    ];
+
+    var fallbackText = '契約書送付依頼: ' + (data.lastNameJa || '') + ' ' + (data.firstNameJa || '');
+
+    var result = sendSlackRequest('chat.postMessage', {
+      channel: accountantSlackId,
+      text: fallbackText,
+      blocks: blocks
+    });
+
+    return result.ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+function generateEmailAddress(firstNameRomaji, lastNameRomaji) {
+  var domain = getProperty('GOOGLE_DOMAIN');
+  if(!domain) throw new Error("GOOGLE_DOMAIN is not set in Script Properties");
+  var firstInitial = normalizeRomaji(firstNameRomaji).charAt(0);
+  var lastName = normalizeRomaji(lastNameRomaji);
+
+  var baseUsername = firstInitial + '.' + lastName;
+  var email = baseUsername + '@' + domain;
+
+  if (!isEmailTaken(email)) return email;
+
+  var counter = 2;
+  while (counter <= 99) {
+    email = baseUsername + counter + '@' + domain;
+    if (!isEmailTaken(email)) {
+      return email;
+    }
+    counter++;
+  }
+  throw new Error('メールアドレス生成失敗（重複過多）: ' + baseUsername);
+}
+
+function isEmailTaken(email) {
+  try {
+    AdminDirectory.Users.get(email);
+    return true; 
+  } catch (e) {
+    var msg = (e.message || '').toLowerCase();
+    // 英語と日本語のエラー両方に対応
+    if (msg.indexOf('not found') !== -1 || msg.indexOf('見つかりません') !== -1 || msg.indexOf('does not exist') !== -1) {
+      return false;
+    }
+    // AdminDirectoryが無効な場合のフォールバック
+    if (e.name === 'ReferenceError') return false; 
+    
+    // その他のエラー（権限不足など）は「重複」として扱わず、そのままエラーとして表示させる
+    throw new Error('Workspace APIエラー: ' + e.message);
+  }
+}
+
+function createWorkspaceAccount(email, firstName, lastName, firstNameJa, lastNameJa, password) {
+  try {
+    var orgUnitPath = getProperty('ORG_UNIT_PATH') || '/';
+    var finalGivenName = firstNameJa || firstName;
+    var finalFamilyName = lastNameJa || lastName;
+
+    var userResource = {
+      primaryEmail: email,
+      name: {
+        givenName: finalGivenName,
+        familyName: finalFamilyName
+      },
+      password: password,
+      changePasswordAtNextLogin: true,
+      orgUnitPath: orgUnitPath
+    };
+
+    if (typeof AdminDirectory !== 'undefined') {
+        var createdUser = AdminDirectory.Users.insert(userResource);
+        return createdUser;
+    } else {
+        Logger.log('AdminDirectory is undefined (Please enable Admin SDK API in Advanced Services)');
+        throw new Error('AdminDirectory is not enabled');
+    }
+  } catch (error) {
+    Logger.log('[ERROR] createWorkspaceAccount: ' + error.message);
+    return null;
+  }
+}
+
+function inviteToSlack(email) {
+  var result = inviteToSlackAdmin(email);
+  if (result) return true;
+  return inviteToSlackFallback(email);
+}
+
+function inviteToSlackAdmin(email) {
+  try {
+    var teamId = getSlackTeamId_();
+    if (!teamId) return false;
+
+    var result = sendSlackRequest('admin.users.invite', {
+      email: email, team_id: teamId, channel_ids: ''
+    }, 'admin');
+
+    return result.ok;
+  } catch (e) { return false; }
+}
+
+function inviteToSlackFallback(email) {
+  try {
+    var token = getProperty('SLACK_ADMIN_TOKEN');
+    if (!token) return false;
+
+    var url = 'https://slack.com/api/users.admin.invite';
+    var options = {
+      method: 'post', payload: { token: token, email: email }, muteHttpExceptions: true
+    };
+    var response = UrlFetchApp.fetch(url, options);
+    var result = JSON.parse(response.getContentText());
+
+    if (result.ok) return true;
+    if (result.error === 'already_invited' || result.error === 'already_in_team') return true;
+
+    return false;
+  } catch (e) { return false; }
+}
+
+function getSlackTeamId_() {
+  try {
+    var result = sendSlackRequest('auth.test', {});
+    return result.ok ? result.team_id : null;
+  } catch (e) { return null; }
+}
+
+function generatePassword(length) {
+  if (!length) length = parseInt(getProperty('DEFAULT_PASSWORD_LENGTH') || '12', 10);
+  var uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  var lowercase = 'abcdefghijklmnopqrstuvwxyz';
+  var digits    = '0123456789';
+  var symbols   = '!@#$%^&*()_+-=[]{}|;:,.<>?';
+  var allChars  = uppercase + lowercase + digits + symbols;
+  var password = '';
+  password += uppercase.charAt(Math.floor(Math.random() * uppercase.length));
+  password += lowercase.charAt(Math.floor(Math.random() * lowercase.length));
+  password += digits.charAt(Math.floor(Math.random() * digits.length));
+  password += symbols.charAt(Math.floor(Math.random() * symbols.length));
+  for (var i = 4; i < length; i++) password += allChars.charAt(Math.floor(Math.random() * allChars.length));
+  return password.split('').sort(function() { return 0.5 - Math.random(); }).join('');
+}
+
+function normalizeRomaji(name) {
+  if (!name) return '';
+  return name.trim().toLowerCase().replace(/[^a-z]/g, '');
+}
+
+function getProperty(key) {
+  return PropertiesService.getScriptProperties().getProperty(key);
+}
+
+function logAction(action, details) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return;
+    var logSheet = ss.getSheetByName('処理ログ') || ss.insertSheet('処理ログ');
+    if(logSheet.getLastRow() === 0) {
+      logSheet.appendRow(['タイムスタンプ', 'アクション', '詳細', 'ステータス']);
+    }
+    logSheet.appendRow([new Date(), action, JSON.stringify(details, null, 2), details.status || 'OK']);
+  } catch (e) {}
+}
+
+function sendSlackRequest(endpoint, payload, tokenType) {
+  var token = tokenType === 'admin' ? getProperty('SLACK_ADMIN_TOKEN') : getProperty('SLACK_BOT_TOKEN');
+  if (!token) throw new Error('Slack token が設定されていません。');
+  var url = 'https://slack.com/api/' + endpoint;
+  var options = {
+    method: 'post', contentType: 'application/json; charset=utf-8',
+    headers: { 'Authorization': 'Bearer ' + token },
+    payload: JSON.stringify(payload), muteHttpExceptions: true
+  };
+  var response = UrlFetchApp.fetch(url, options);
+  return JSON.parse(response.getContentText());
+}

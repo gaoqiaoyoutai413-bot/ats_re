@@ -1,0 +1,959 @@
+"use client";
+
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+    LayoutGrid, List, Plus, Search, Filter, X, Star, AlertCircle,
+    Calendar, Mail, Video, ChevronRight, Clock, Save, MoreHorizontal,
+    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target
+} from 'lucide-react';
+
+// ─── 型定義 ───────────────────────────────────────────────
+interface Applicant {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    region: string;
+    status: string;
+    assignee_email: string;
+    interview_date: string;
+    meet_url: string;
+    event_id: string;
+    motivation: string;
+    grit: string;
+    client_aptitude: string;
+    intelligence_ai: string;
+    vexum_fit: string;
+    attributes: string;
+    notes: string;
+    // 最終面接用
+    final_assignee_email: string;
+    final_interview_date: string;
+    final_meet_url: string;
+    final_event_id: string;
+    recruiting_channel: string;
+    created_at: string;
+}
+
+const ATTRIBUTE_OPTIONS = [
+    '即戦力候補',
+    'ポテンシャル重視',
+    'AIリテラシー高',
+    'クライアントワーク経験者',
+    '主体性・リーダーシップ'
+];
+
+// ─── ステータス・フェーズ定義 ──────────────────────────────────
+const PHASES = ['Phase A', 'Phase B', 'Phase C'] as const;
+type PhaseType = (typeof PHASES)[number];
+
+const PHASE_LABELS: Record<PhaseType, string> = {
+    'Phase A': '選考中',
+    'Phase B': '入社・研修中',
+    'Phase C': 'クローズ'
+};
+
+const STATUS_CONFIG: Record<string, {
+    phase: PhaseType;
+    column?: string;
+    sublabel?: string;
+    color: string;
+    icon: any;
+}> = {
+    '1次面接調整中': { phase: 'Phase A', column: '1次面接', sublabel: '調整中', color: 'bg-amber-50 text-amber-600 border-amber-100', icon: Clock },
+    '1次面接待ち': { phase: 'Phase A', column: '1次面接', sublabel: '待ち', color: 'bg-blue-50 text-blue-600 border-blue-100', icon: Calendar },
+    '最終面接調整中': { phase: 'Phase A', column: '最終面接', sublabel: '調整中', color: 'bg-orange-50 text-orange-600 border-orange-100', icon: Clock },
+    '最終面接待ち': { phase: 'Phase A', column: '最終面接', sublabel: '待ち', color: 'bg-sky-50 text-sky-600 border-sky-100', icon: Calendar },
+
+    '社員情報登録中': { phase: 'Phase B', color: 'bg-gray-50 text-gray-600 border-gray-100', icon: User },
+    '研修開始待ち': { phase: 'Phase B', color: 'bg-purple-50 text-purple-600 border-purple-100', icon: Timer },
+    '研修中': { phase: 'Phase B', color: 'bg-emerald-50 text-emerald-600 border-emerald-100', icon: CheckCircle },
+    '常駐前': { phase: 'Phase B', color: 'bg-indigo-50 text-indigo-600 border-indigo-100', icon: TrendingUp },
+
+    '1次不合格': { phase: 'Phase C', color: 'bg-red-50 text-red-600 border-red-100', icon: X },
+    '最終不合格': { phase: 'Phase C', color: 'bg-red-100 text-red-700 border-red-200', icon: X },
+    '1次前連絡不能': { phase: 'Phase C', color: 'bg-slate-100 text-slate-500 border-slate-200', icon: AlertCircle },
+    '最終前連絡不能': { phase: 'Phase C', color: 'bg-slate-200 text-slate-600 border-slate-300', icon: AlertCircle },
+};
+
+function getStatusStyle(status: string) {
+    return STATUS_CONFIG[status]?.color ?? 'bg-gray-50 text-gray-600';
+}
+
+function getSelectableStatuses(currentStatus: string) {
+    const allStatuses = Object.keys(STATUS_CONFIG);
+    const idx = allStatuses.indexOf(currentStatus);
+
+    if (idx === -1) return allStatuses;
+
+    // 誤って前のステップに大きく戻らないように、前は1つまで、次は2つまでに制限
+    const start = Math.max(0, idx - 1);
+    const end = Math.min(allStatuses.length - 1, idx + 2);
+    const options = allStatuses.slice(start, end + 1);
+
+    // 現在のフェーズに応じて不合格・連絡不能を追加
+    if (currentStatus.includes('1次')) {
+        if (!options.includes('1次不合格')) options.push('1次不合格');
+        if (!options.includes('1次前連絡不能')) options.push('1次前連絡不能');
+    } else if (currentStatus.includes('最終')) {
+        if (!options.includes('最終不合格')) options.push('最終不合格');
+        if (!options.includes('最終前連絡不能')) options.push('最終前連絡不能');
+    }
+
+    // 元の順番通りにソートして返す
+    return allStatuses.filter(s => options.includes(s));
+}
+
+function getAvatarStyle(name: string) {
+    const colors = [
+        'from-blue-500 to-cyan-400',
+        'from-purple-500 to-pink-400',
+        'from-emerald-500 to-teal-400',
+        'from-amber-500 to-orange-400',
+        'from-red-500 to-rose-400',
+        'from-indigo-500 to-violet-400',
+    ];
+    const idx = name.charCodeAt(0) % colors.length;
+    return `bg-gradient-to-br ${colors[idx]}`;
+}
+
+function formatDate(iso: string) {
+    if (!iso) return null;
+    const d = new Date(iso);
+    return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatDateMMDD(iso: string | undefined) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '-';
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ─── KPI カード ───────────────────────────────────────────
+function KpiCard({ icon, label, value, badge, color }: { icon: React.ReactNode; label: string; value: string | number; badge?: string; color: string }) {
+    return (
+        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:shadow-md transition-shadow">
+            <div className="flex justify-between items-center mb-4">
+                <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${color}`}>{icon}</div>
+                {badge && <span className={`text-xs font-bold px-2 py-1 rounded-full ${color}`}>{badge}</span>}
+            </div>
+            <div className="text-3xl font-extrabold text-gray-900">{value}</div>
+            <div className="text-xs text-gray-400 mt-1 font-medium">{label}</div>
+        </div>
+    );
+}
+
+// ─── 応募者ドロワー ───────────────────────────────────────
+function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applicant; onClose: () => void; onUpdated: () => void }) {
+    const [saving, setSaving] = useState(false);
+    const [onboarding, setOnboarding] = useState(false);
+    const [status, setStatus] = useState(applicant.status);
+    const [motivation, setMotivation] = useState(applicant.motivation || '');
+    const [grit, setGrit] = useState(applicant.grit || '');
+    const [clientAptitude, setClientAptitude] = useState(applicant.client_aptitude || '');
+    const [intelligenceAi, setIntelligenceAi] = useState(applicant.intelligence_ai || '');
+    const [vexumFit, setVexumFit] = useState(applicant.vexum_fit || '');
+    const [notes, setNotes] = useState(applicant.notes || '');
+
+    // 属性のパース
+    const initialAttributes = useMemo(() => {
+        try {
+            return applicant.attributes ? JSON.parse(applicant.attributes) : [];
+        } catch (e) {
+            return [];
+        }
+    }, [applicant.attributes]);
+    const [selectedAttributes, setSelectedAttributes] = useState<string[]>(initialAttributes);
+
+    const toggleAttribute = (attr: string) => {
+        setSelectedAttributes(prev =>
+            prev.includes(attr) ? prev.filter(a => a !== attr) : [...prev, attr]
+        );
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex" onClick={onClose}>
+            <div className="flex-1 bg-black/40 backdrop-blur-[2px]" />
+            <div
+                className="w-[520px] bg-white h-full shadow-2xl flex flex-col"
+                onClick={(e) => e.stopPropagation()}
+            >
+                {/* ヘッダー */}
+                <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                    <div>
+                        <h2 className="text-lg font-extrabold text-gray-900 flex items-center gap-2">
+                            <span className="w-1.5 h-6 bg-blue-600 rounded-full inline-block"></span>
+                            応募者詳細
+                        </h2>
+                    </div>
+                    <button onClick={onClose} className="p-2 hover:bg-gray-200 rounded-xl transition-colors">
+                        <X className="w-5 h-5 text-gray-400" />
+                    </button>
+                </div>
+
+                {/* ボディ */}
+                <div className="flex-1 overflow-y-auto p-6 space-y-8">
+                    {/* プロフィール */}
+                    <section>
+                        <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-4">基本プロフィール</p>
+                        <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm space-y-4">
+                            <div className="flex gap-4 items-center">
+                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-extrabold text-white shadow-inner ${getAvatarStyle(applicant.name)}`}>
+                                    {applicant.name.charAt(0)}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-lg font-bold text-gray-900 truncate">{applicant.name}</p>
+                                    <p className="text-xs text-gray-400 flex items-center gap-1.5 mt-0.5 font-medium"><Mail className="w-3.5 h-3.5" />{applicant.email}</p>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div className="bg-gray-50/80 p-3 rounded-xl text-center">
+                                    <p className="text-[9px] font-bold text-gray-400 mb-1">応募日</p>
+                                    <p className="text-xs font-bold text-gray-700">{formatDateMMDD(applicant.created_at)}</p>
+                                </div>
+                                <div className="bg-gray-50/80 p-3 rounded-xl text-center">
+                                    <p className="text-[9px] font-bold text-gray-400 mb-1">地域</p>
+                                    <p className="text-xs font-bold text-gray-700">{shortRegion(applicant.region) || '未設定'}</p>
+                                </div>
+                                <div className="bg-gray-50/80 p-3 rounded-xl text-center">
+                                    <p className="text-[9px] font-bold text-gray-400 mb-1">採用媒体</p>
+                                    <p className="text-xs font-bold text-gray-700">{applicant.recruiting_channel || '未設定'}</p>
+                                </div>
+                            </div>
+                            <div className="bg-gray-50/80 p-3 rounded-xl col-span-2">
+                                <p className="text-[9px] font-bold text-gray-400 mb-1">ステータス</p>
+                                <select
+                                    value={status}
+                                    onChange={(e) => setStatus(e.target.value)}
+                                    className={`w-full text-sm font-bold p-2.5 mt-1 rounded-lg border border-gray-100 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/50 ${getStatusStyle(status)}`}
+                                >
+                                    {getSelectableStatuses(applicant.status).map(s => (
+                                        <option key={s} value={s}>{s}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* 面接評価フォーム */}
+                    <section className="space-y-5">
+                        <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">1次面接・評価入力</p>
+                        </div>
+
+                        <div className="space-y-4">
+                            {[
+                                { id: 'motivation', label: '原動力の強さと方向性（軸・主体性）', value: motivation, setter: setMotivation },
+                                { id: 'grit', label: 'グリット力', value: grit, setter: setGrit },
+                                { id: 'client', label: 'クライアントワーク適性', value: clientAptitude, setter: setClientAptitude },
+                                { id: 'intelligence', label: '地頭とAIへの感度', value: intelligenceAi, setter: setIntelligenceAi },
+                                { id: 'vexum', label: 'VEXUM適正', value: vexumFit, setter: setVexumFit },
+                            ].map((item) => (
+                                <div key={item.id} className="space-y-2">
+                                    <label className="text-xs font-extrabold text-gray-600 flex items-center gap-2">
+                                        <div className="w-1 h-1 bg-blue-400 rounded-full"></div>
+                                        {item.label}
+                                    </label>
+                                    <textarea
+                                        value={item.value}
+                                        onChange={(e) => item.setter(e.target.value)}
+                                        placeholder="詳細を入力..."
+                                        className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm min-h-[80px] focus:outline-none focus:ring-2 focus:ring-blue-500/10 focus:bg-white transition-all text-gray-700 placeholder-gray-300"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* 属性選択 */}
+                    <section>
+                        <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-4">属性（タグ）</p>
+                        <div className="flex flex-wrap gap-2">
+                            {ATTRIBUTE_OPTIONS.map((attr) => (
+                                <button
+                                    key={attr}
+                                    onClick={() => toggleAttribute(attr)}
+                                    className={`px-4 py-2 rounded-full text-xs font-bold transition-all border ${selectedAttributes.includes(attr)
+                                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                        : 'bg-white text-gray-500 border-gray-200 hover:border-blue-300'}`}
+                                >
+                                    {attr}
+                                </button>
+                            ))}
+                        </div>
+                    </section>
+
+                    {/* 最終面接調整中: リンクコピー */}
+                    {status === '最終面接調整中' && (
+                        <section>
+                            <p className="text-[10px] font-extrabold text-rose-400 uppercase tracking-widest mb-3">最終面接 調整リンク</p>
+                            <div className="space-y-2">
+                                {[
+                                    { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
+                                    { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
+                                    { label: '担当者C', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? '' },
+                                    { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
+                                    { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
+                                    { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
+                                ].map(({ label, email }) => {
+                                    if (!email) return null;
+                                    const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+                                    const link = `${baseUrl}/schedule/final?interviewer_email=${encodeURIComponent(email)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(applicant.name)}&email=${encodeURIComponent(applicant.email)}`;
+                                    return (
+                                        <div key={label} className="bg-rose-50 border border-rose-100 rounded-xl p-3">
+                                            <div className="flex items-center justify-between">
+                                                <p className="text-[10px] font-bold text-rose-600">{label}: {email.split('@')[0]}</p>
+                                                <button
+                                                    onClick={() => {
+                                                        navigator.clipboard.writeText(link);
+                                                        alert(`${label}のリンクをコピーしました！`);
+                                                    }}
+                                                    className="text-[10px] font-bold bg-rose-600 text-white px-2.5 py-1 rounded-lg hover:bg-rose-700 transition-colors"
+                                                >
+                                                    コピー
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    )}
+
+                    {/* その他備考 */}
+                    <section>
+                        <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-4">全体メモ / 備考</p>
+                        <textarea
+                            value={notes}
+                            onChange={(e) => setNotes(e.target.value)}
+                            className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm min-h-[120px] focus:outline-none focus:bg-white transition-all"
+                            placeholder="自由記述のメモ..."
+                        />
+                    </section>
+                </div>
+
+                {/* フッター */}
+                <div className="p-6 border-t border-gray-100 bg-gray-50/50">
+                    <button
+                        disabled={saving}
+                        onClick={async () => {
+                            let shouldOnboard = false;
+                            if (status === '社員情報登録中' && applicant.status !== '社員情報登録中') {
+                                if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
+                                    return;
+                                }
+                                shouldOnboard = true;
+                            }
+
+                            setSaving(true);
+                            try {
+                                const res = await fetch('/api/gas', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        action: 'update_applicant',
+                                        applicant_id: applicant.id,
+                                        data: {
+                                            status,
+                                            motivation,
+                                            grit,
+                                            client_aptitude: clientAptitude,
+                                            intelligence_ai: intelligenceAi,
+                                            vexum_fit: vexumFit,
+                                            attributes: selectedAttributes,
+                                            notes
+                                        }
+                                    }),
+                                });
+                                const result = await res.json();
+                                if (result.error) {
+                                    alert('保存に失敗しました: ' + result.error);
+                                    return;
+                                }
+
+                                if (shouldOnboard) {
+                                    // 保存成功後、オンボーディングを実行
+                                    alert('続けてオンボーディング処理を開始します...');
+                                    const obs = await fetch('/api/gas', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                            action: 'start_onboarding',
+                                            applicant_id: applicant.id,
+                                            admin_email: process.env.NEXT_PUBLIC_ADMIN_EMAIL,
+                                            admin_slack_id: process.env.NEXT_PUBLIC_ADMIN_SLACK_ID
+                                        }),
+                                    });
+                                    const obResult = await obs.json();
+                                    if (obResult.error) {
+                                        alert('オンボーディング処理に失敗しました: \n' + obResult.error);
+                                    } else {
+                                        alert('オンボーディングが完了し、招待メールが送信されました！');
+                                    }
+                                }
+                                onUpdated();
+
+                            } catch (e) {
+                                console.error('保存失敗', e);
+                                alert('処理中にエラーが発生しました');
+                            } finally {
+                                setSaving(false);
+                            }
+                        }}
+                        className={`w-full py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg active:scale-[0.98] ${saving ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-blue-200'}`}
+                    >
+                        {saving ? (
+                            <>
+                                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                                処理中...
+                            </>
+                        ) : (
+                            <>
+                                <Save className="w-5 h-5" /> 評価を保存して更新する
+                            </>
+                        )}
+                    </button>
+                </div>
+            </div >
+        </div >
+    );
+}
+
+// ─── カンバンボード ───────────────────────────────────────
+function KanbanBoard({ applicants, onSelect, phase }: { applicants: Applicant[]; onSelect: (a: Applicant) => void; phase: PhaseType }) {
+    // 該当フェーズのステータス定義を取得
+    const phaseStatuses = Object.keys(STATUS_CONFIG).filter(s => STATUS_CONFIG[s].phase === phase);
+
+    // カラムの決定
+    let columns: string[] = [];
+    if (phase === 'Phase A') {
+        columns = ['1次面接', '最終面接'];
+    } else {
+        columns = phaseStatuses;
+    }
+
+    return (
+        <div className="flex gap-5 overflow-x-auto pb-4 min-h-[500px] items-start">
+            {columns.map((col) => {
+                const items = applicants.filter((a) => {
+                    const cfg = STATUS_CONFIG[a.status];
+                    if (!cfg) return false;
+                    if (phase === 'Phase A') return cfg.column === col;
+                    return a.status === col;
+                });
+
+                return (
+                    <div key={col} className="flex-shrink-0 w-[300px] bg-gray-50/50 rounded-2xl p-3 border border-gray-100/50">
+                        <div className="flex items-center justify-between mb-4 px-1">
+                            <div className="flex items-center gap-2">
+                                <span className="text-[13px] font-extrabold text-gray-800 uppercase tracking-tight">{col}</span>
+                                <span className="bg-white text-gray-500 text-[10px] px-2 py-0.5 rounded-full font-bold border border-gray-100 shadow-sm">{items.length}</span>
+                            </div>
+                            <Plus className="w-4 h-4 text-gray-300 cursor-pointer hover:text-gray-500" />
+                        </div>
+
+                        <div className="space-y-3">
+                            {items.map((a) => {
+                                const cfg = STATUS_CONFIG[a.status];
+                                const isClosed = cfg?.phase === 'Phase C';
+                                const Icon = cfg?.icon || User;
+
+                                // 日程情報 (Phase A 用)
+                                const isFinal = a.status.includes('最終');
+                                const date = isFinal ? a.final_interview_date : a.interview_date;
+                                const meet = isFinal ? a.final_meet_url : a.meet_url;
+
+                                return (
+                                    <div
+                                        key={a.id}
+                                        onClick={() => onSelect(a)}
+                                        className={`bg-white border border-gray-100 p-4 rounded-2xl shadow-sm hover:shadow-md transition-all cursor-pointer group hover:-translate-y-1 relative overflow-hidden ${isClosed ? 'opacity-60 -[0.3]' : ''}`}
+                                    >
+                                        {/* ステータスバー */}
+                                        <div className={`absolute top-0 left-0 w-1 h-full ${cfg?.color.split(' ')[0]}`} />
+
+                                        <div className="flex justify-between items-start mb-3">
+                                            <div className="flex items-center gap-2.5">
+                                                <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0 ${getAvatarStyle(a.name)}`}>
+                                                    {a.name.charAt(0)}
+                                                </div>
+                                                <div>
+                                                    <p className="text-[13px] font-bold text-gray-900 group-hover:text-blue-600 transition-colors leading-tight">{a.name}</p>
+                                                    <p className="text-[10px] text-gray-400 mt-0.5">{shortRegion(a.region) || '地域未設定'}</p>
+                                                </div>
+                                            </div>
+                                            {cfg?.sublabel && (
+                                                <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded-lg uppercase tracking-wider ${cfg.color}`}>
+                                                    {cfg.sublabel}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {/* メタ情報 */}
+                                        <div className="space-y-2 mt-4">
+                                            <div className="flex items-center gap-2 text-[11px] text-gray-500">
+                                                <Icon className="w-3.5 h-3.5 opacity-50" />
+                                                <span className="font-medium">{a.status}</span>
+                                            </div>
+
+                                            {/* 面接日程 (調整済み・待ちの場合) */}
+                                            {date && (
+                                                <div className="bg-blue-50/50 rounded-xl p-2.5 border border-blue-100/50 space-y-1.5">
+                                                    <div className="flex items-center gap-2 text-[10px] font-bold text-blue-700">
+                                                        <Calendar className="w-3 h-3" />
+                                                        {formatDate(date)}
+                                                    </div>
+                                                    {meet && (
+                                                        <div className="flex items-center gap-2 text-[9px] font-bold text-blue-500 bg-white/80 px-2 py-1 rounded-lg border border-blue-100">
+                                                            <Video className="w-3 h-3" /> Meet リンクあり
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* 下部アクション */}
+                                        <div className="mt-4 pt-3 border-t border-gray-50 flex items-center justify-between">
+                                            <div className="flex -space-x-2">
+                                                {/* 担当者アイコン */}
+                                                <div className={`w-5 h-5 rounded-full border-2 border-white flex items-center justify-center text-[8px] font-bold text-white ${getAvatarStyle(a.assignee_email || 'U')}`}>
+                                                    {(a.assignee_email || 'U').charAt(0).toUpperCase()}
+                                                </div>
+                                            </div>
+                                            <ArrowRight className="w-3.5 h-3.5 text-gray-300 group-hover:text-blue-500 transform group-hover:translate-x-1 transition-all" />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+// ─── 一覧テーブル ─────────────────────────────────────────
+/** 地域表示: 最初のブロック（近畿/大阪府 → 近畿 or 大阪）だけに短縮 */
+function shortRegion(region: string): string {
+    if (!region) return '-';
+    // 「（」や「(」より前の部分（地方名等）のみを取得し、後ろの都道府県リストをカット
+    const parts = region.split(/[（(]/);
+    return parts[0].trim() || region;
+}
+
+function ApplicantTable({ applicants, onSelect, onStatusChange }: {
+    applicants: Applicant[];
+    onSelect: (a: Applicant) => void;
+    onStatusChange: (id: string, newStatus: string) => void;
+}) {
+    return (
+        <div className="overflow-x-auto">
+            <table className="w-full text-left">
+                <thead>
+                    <tr className="border-b border-gray-100">
+                        {['応募日', '名前', '地域', 'ステータス', '採用媒体', '1次担当', '1次面接日時', '最終担当', '最終面接日時', '詳細'].map((h) => (
+                            <th key={h} className="pb-4 px-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">{h}</th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                    {applicants.map((a) => (
+                        <tr key={a.id} className="group hover:bg-gray-50/50 transition-colors">
+                            {/* 応募日 */}
+                            <td className="py-4 px-3">
+                                <span className="text-[10px] font-bold text-gray-400 font-mono">
+                                    {formatDateMMDD(a.created_at)}
+                                </span>
+                            </td>
+
+                            {/* 名前 */}
+                            <td className="py-4 px-3">
+                                <div className="flex items-center gap-3">
+                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold text-white flex-shrink-0 ${getAvatarStyle(a.name)}`}>
+                                        {a.name.charAt(0)}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-gray-900 truncate">{a.name}</p>
+                                        <p className="text-[11px] text-gray-400 truncate">{a.email}</p>
+                                    </div>
+                                </div>
+                            </td>
+
+                            {/* 地域（短縮表示） */}
+                            <td className="py-4 px-3">
+                                <span className="text-xs font-medium text-gray-600 bg-gray-50 px-2 py-1 rounded-lg">
+                                    {shortRegion(a.region)}
+                                </span>
+                            </td>
+
+                            {/* ステータス（インライン変更） */}
+                            <td className="py-4 px-3">
+                                <select
+                                    value={a.status}
+                                    onChange={(e) => onStatusChange(a.id, e.target.value)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className={`text-xs font-bold px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-pointer hover:shadow hover:scale-[1.02] transition-all focus:ring-2 focus:ring-blue-500/20 focus:outline-none ${getStatusStyle(a.status)}`}
+                                >
+                                    {getSelectableStatuses(a.status).map(s => (
+                                        <option key={s} value={s}>{s}</option>
+                                    ))}
+                                </select>
+                            </td>
+
+                            {/* 採用媒体 */}
+                            <td className="py-4 px-3">
+                                <span className="text-[10px] font-extrabold text-gray-500 bg-gray-50 px-2 py-1 rounded-lg border border-gray-100">
+                                    {a.recruiting_channel || '-'}
+                                </span>
+                            </td>
+
+                            {/* 1次担当 */}
+                            <td className="py-4 px-3">
+                                {a.assignee_email ? (
+                                    <div className="flex items-center gap-1.5">
+                                        <div className={`w-5 h-5 rounded flex items-center justify-center text-[9px] font-bold text-white ${getAvatarStyle(a.assignee_email)}`}>
+                                            {a.assignee_email.charAt(0).toUpperCase()}
+                                        </div>
+                                        <span className="text-[11px] text-gray-500 font-medium truncate max-w-[80px]">{a.assignee_email.split('@')[0]}</span>
+                                    </div>
+                                ) : (
+                                    <span className="text-gray-300 text-[10px] italic">未割当</span>
+                                )}
+                            </td>
+
+                            {/* 1次面接日時 */}
+                            <td className="py-4 px-3">
+                                {a.interview_date ? (
+                                    <div className="space-y-0.5">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-700">
+                                            <Calendar className="w-3 h-3 text-blue-500" />{formatDate(a.interview_date)}
+                                        </div>
+                                        {a.meet_url && (
+                                            <a href={a.meet_url} target="_blank" rel="noreferrer" className="text-[10px] text-blue-500 hover:underline flex items-center gap-1">
+                                                <Video className="w-2.5 h-2.5" /> Meet
+                                            </a>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <span className="text-[10px] text-gray-300 italic">未設定</span>
+                                )}
+                            </td>
+
+                            {/* 最終担当 */}
+                            <td className="py-4 px-3">
+                                {a.final_assignee_email ? (
+                                    <div className="flex items-center gap-1.5">
+                                        <div className={`w-5 h-5 rounded flex items-center justify-center text-[9px] font-bold text-white bg-gradient-to-br from-violet-500 to-purple-400`}>
+                                            {a.final_assignee_email.charAt(0).toUpperCase()}
+                                        </div>
+                                        <span className="text-[11px] text-violet-600 font-medium truncate max-w-[80px]">{a.final_assignee_email.split('@')[0]}</span>
+                                    </div>
+                                ) : (
+                                    <span className="text-gray-300 text-[10px] italic">-</span>
+                                )}
+                            </td>
+
+                            {/* 最終面接日時 */}
+                            <td className="py-4 px-3">
+                                {a.final_interview_date ? (
+                                    <div className="space-y-0.5">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-700">
+                                            <Calendar className="w-3 h-3 text-violet-400" />{formatDate(a.final_interview_date)}
+                                        </div>
+                                        {a.final_meet_url && (
+                                            <a href={a.final_meet_url} target="_blank" rel="noreferrer" className="text-[10px] text-violet-500 hover:underline flex items-center gap-1">
+                                                <Video className="w-2.5 h-2.5" /> Meet
+                                            </a>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <span className="text-[10px] text-gray-300 italic">-</span>
+                                )}
+                            </td>
+
+                            {/* 詳細ボタン */}
+                            <td className="py-4 px-3">
+                                <button
+                                    onClick={() => onSelect(a)}
+                                    className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
+                                >
+                                    <ChevronRight className="w-4 h-4" />
+                                </button>
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+// ─── メインページ ─────────────────────────────────────────
+export default function DashboardPage() {
+    const [view, setView] = useState<'list' | 'kanban'>('list');
+    const [applicants, setApplicants] = useState<Applicant[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [selected, setSelected] = useState<Applicant | null>(null);
+    const [query, setQuery] = useState('');
+    const [currentPhase, setCurrentPhase] = useState<PhaseType>('Phase A');
+
+    const handleInlineStatusChange = useCallback(async (applicantId: string, newStatus: string) => {
+        const applicant = applicants.find(a => a.id === applicantId);
+        if (!applicant) return;
+
+        let shouldOnboard = false;
+        if (newStatus === '社員情報登録中' && applicant.status !== '社員情報登録中') {
+            if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
+                return; // キャンセルされたら何もしない
+            }
+            shouldOnboard = true;
+        }
+
+        // 楽観的更新（先にUIを変える）
+        setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, status: newStatus } : a));
+        try {
+            await fetch('/api/gas', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    action: 'update_applicant',
+                    applicant_id: applicantId,
+                    data: { status: newStatus },
+                }),
+            });
+
+            if (shouldOnboard) {
+                // 保存成功後、オンボーディングを実行
+                alert('続けてオンボーディング処理を開始します...');
+                const obs = await fetch('/api/gas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'start_onboarding',
+                        applicant_id: applicantId,
+                        admin_email: process.env.NEXT_PUBLIC_ADMIN_EMAIL,
+                        admin_slack_id: process.env.NEXT_PUBLIC_ADMIN_SLACK_ID
+                    }),
+                });
+                const obResult = await obs.json();
+                if (obResult.error) {
+                    alert('オンボーディング処理に失敗しました: \n' + obResult.error);
+                } else {
+                    alert('オンボーディングが完了し、招待メールが送信されました！');
+                }
+            }
+        } catch (e) {
+            console.error('ステータス更新失敗', e);
+            alert('ステータス更新中にエラーが発生しました');
+            // 失敗時は元の状態に戻す（任意）
+            // fetchData();
+        }
+    }, [applicants]);
+
+    const fetchData = useCallback(async () => {
+        try {
+            const res = await fetch('/api/gas', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'get_applicants' }),
+            });
+            const data = await res.json();
+            console.log('[Dashboard] Raw response:', data);
+
+            // 修正後形式 { applicants: [...] } または 修正前形式 [...] に対応
+            const list = data.applicants || (Array.isArray(data) ? data : []);
+
+            // ダッシュボードでは応募日基準で過去2ヶ月分のみに絞る
+            const twoMonthsAgo = new Date();
+            twoMonthsAgo.setMonth(twoMonthsAgo.getMonth() - 2);
+            const recentList = list.filter((a: Applicant) => {
+                if (!a.created_at) return true;
+                const d = new Date(a.created_at);
+                return d >= twoMonthsAgo;
+            });
+
+            console.log('[Dashboard] Final list:', recentList);
+            setApplicants(recentList);
+        } catch (e) {
+            console.error('データ取得失敗', e);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchData();
+    }, [fetchData]);
+
+    const filtered = applicants.filter((a) =>
+        (a.name || '').includes(query) || (a.email || '').includes(query) || (a.status || '').includes(query)
+    );
+
+    const kpi = {
+        total: applicants.length,
+        interviews: applicants.filter((a) => (a.status || '').trim() === '1次面接待ち').length,
+        training: applicants.filter((a) => (a.status || '').trim() === '研修中').length,
+        screening: applicants.filter((a) => (a.status || '').trim() === '1次面接調整中').length,
+    };
+
+    return (
+        <div className="min-h-screen bg-[#F0F2F5] relative overflow-hidden">
+
+
+            <div className="relative z-10">
+                {/* サイドバー */}
+                <aside className="fixed left-0 top-0 h-full w-60 bg-[#1A1C1E] flex flex-col px-5 py-8 z-20">
+                    <div className="flex items-center gap-3 mb-10 px-2">
+                        <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
+                            <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+                        </div>
+                        <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                    </div>
+                    <nav className="space-y-1">
+                        <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">メインメニュー</p>
+                        {[
+                            { icon: <LayoutGrid className="w-4 h-4" />, label: 'ダッシュボード', href: '/', active: true },
+                            { icon: <Calendar className="w-4 h-4" />, label: '面接カレンダー', href: '/calendar' },
+                            { icon: <TrendingUp className="w-4 h-4" />, label: 'レポート', href: '/reports' },
+                            { icon: <Target className="w-4 h-4" />, label: '月間目標設定', href: '/kpi' },
+                        ].map(({ icon, label, href, active }) => (
+                            <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-blue-500/20 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}>
+                                {icon}{label}
+                            </a>
+                        ))}
+                    </nav>
+                    <div className="mt-auto space-y-1">
+                        <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">設定</p>
+                        <a href="#" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-gray-400 hover:text-gray-200 hover:bg-white/5 transition-all">
+                            <Filter className="w-4 h-4" />システム設定
+                        </a>
+                    </div>
+                </aside>
+
+                {/* メインコンテンツ */}
+                <main className="ml-60 p-8">
+                    {/* トップバー */}
+                    <div className="flex justify-between items-start mb-8">
+                        <div>
+                            <h1 className="text-2xl font-extrabold text-gray-900">採用管理ダッシュボード</h1>
+                            <p className="text-gray-400 text-sm mt-1">応募者のステータスと面接日程を一元管理します</p>
+                        </div>
+                        <div className="flex gap-3">
+                            <button className="flex items-center gap-2 bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors shadow-sm">
+                                <Filter className="w-4 h-4" /> フィルター
+                            </button>
+                            <a href="/apply" className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
+                                <Plus className="w-4 h-4" /> 新規応募者登録
+                            </a>
+                        </div>
+                    </div>
+
+                    {/* KPI: フェーズ別件数 */}
+                    <div className="grid grid-cols-3 gap-5 mb-7">
+                        {PHASES.map(p => {
+                            const phaseStatuses = Object.keys(STATUS_CONFIG).filter(s => STATUS_CONFIG[s].phase === p);
+                            const count = applicants.filter(a => phaseStatuses.includes(a.status)).length;
+                            const label = PHASE_LABELS[p];
+                            const isActive = currentPhase === p;
+
+                            return (
+                                <div
+                                    key={p}
+                                    onClick={() => setCurrentPhase(p)}
+                                    className={`cursor-pointer rounded-2xl p-5 shadow-sm border transition-all hover:shadow-md ${isActive ? 'bg-white border-blue-200 ring-2 ring-blue-500/10' : 'bg-white/60 border-gray-100 opacity-60 hover:opacity-100'}`}
+                                >
+                                    <div className="flex justify-between items-center mb-1">
+                                        <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wider ${isActive ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-400'}`}>
+                                            {p}
+                                        </span>
+                                        <TrendingUp className={`w-4 h-4 ${isActive ? 'text-blue-500' : 'text-gray-300'}`} />
+                                    </div>
+                                    <div className="text-3xl font-black text-gray-900">{count}</div>
+                                    <div className="text-[11px] font-bold text-gray-400 uppercase tracking-widest mt-1">{label}</div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* ビュー・フィルタ操作 */}
+                    <div className="flex items-center justify-between mb-6">
+                        {/* タブナビゲーション */}
+                        <div className="flex bg-gray-200/50 p-1 rounded-2xl gap-1">
+                            {PHASES.map((p) => (
+                                <button
+                                    key={p}
+                                    onClick={() => setCurrentPhase(p)}
+                                    className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${currentPhase === p ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                                >
+                                    {PHASE_LABELS[p]}
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            {/* 検索 */}
+                            <div className="flex items-center gap-2 bg-white border border-gray-200 px-4 py-2 rounded-xl shadow-sm focus-within:ring-2 focus-within:ring-blue-500/10 transition-all text-sm">
+                                <Search className="w-4 h-4 text-gray-400" />
+                                <input
+                                    type="text" value={query} onChange={(e) => setQuery(e.target.value)}
+                                    placeholder="応募者を検索..." className="bg-transparent text-sm text-gray-700 outline-none w-48 placeholder-gray-400 font-medium"
+                                />
+                            </div>
+                            {/* ビュー切り替え */}
+                            <div className="flex bg-gray-200/50 p-1 rounded-xl">
+                                {(['list', 'kanban'] as const).map((v) => (
+                                    <button
+                                        key={v}
+                                        onClick={() => setView(v)}
+                                        className={`p-2 rounded-lg transition-all ${view === v ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
+                                    >
+                                        {v === 'list' ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* メインリスト / ボード */}
+                    <div className="min-h-[600px]">
+                        {loading ? (
+                            <div className="py-40 flex flex-col items-center justify-center gap-4">
+                                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600" />
+                                <p className="text-sm text-gray-400 font-bold uppercase tracking-widest animate-pulse">Loading data...</p>
+                            </div>
+                        ) : (
+                            <div className="bg-white/40 rounded-[2.5rem] p-1 shadow-inner border border-white/20">
+                                {view === 'list'
+                                    ? (
+                                        <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
+                                            <ApplicantTable
+                                                applicants={filtered.filter(a => STATUS_CONFIG[a.status]?.phase === currentPhase)}
+                                                onSelect={setSelected}
+                                                onStatusChange={handleInlineStatusChange}
+                                            />
+                                        </div>
+                                    )
+                                    : <KanbanBoard applicants={filtered} onSelect={setSelected} phase={currentPhase} />
+                                }
+                            </div>
+                        )}
+                    </div>
+                </main>
+
+                {/* ドロワー */}
+                {selected && (
+                    <ApplicantDrawer
+                        applicant={selected}
+                        onClose={() => setSelected(null)}
+                        onUpdated={() => {
+                            setSelected(null);
+                            fetchData();
+                        }}
+                    />
+                )}
+            </div>
+        </div>
+    );
+}
