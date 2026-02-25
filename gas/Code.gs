@@ -940,7 +940,14 @@ function getKpiGoals() {
   const data = sheet.getDataRange().getValues();
   // 2行目から読み込み
   for (let i = 1; i < data.length; i++) {
-    const month = String(data[i][0]).trim();
+    let rawMonth = data[i][0];
+    let month = "";
+    if (rawMonth instanceof Date) {
+      month = Utilities.formatDate(rawMonth, "GMT+9", "yyyy-MM");
+    } else {
+      month = String(rawMonth).trim();
+    }
+    
     const label = String(data[i][1]).trim();
     const value = data[i][2];
 
@@ -970,7 +977,14 @@ function setKpiGoals(monthStr, goals) {
   // 既存の該当月のデータをまとめて削除（下から削除して行ズレを防ぐ）
   const data = sheet.getDataRange().getValues();
   for (let i = data.length - 1; i > 0; i--) { 
-    const m = String(data[i][0]).trim();
+    let rawMonth = data[i][0];
+    let m = "";
+    if (rawMonth instanceof Date) {
+      m = Utilities.formatDate(rawMonth, "GMT+9", "yyyy-MM");
+    } else {
+      m = String(rawMonth).trim();
+    }
+    
     if (m === String(monthStr).trim()) {
       sheet.deleteRow(i + 1);
     }
@@ -979,7 +993,8 @@ function setKpiGoals(monthStr, goals) {
   // 新しいデータを追加
   for (const [key, value] of Object.entries(goals)) {
     if (value !== '' && value !== null && value !== undefined) {
-      sheet.appendRow([monthStr, key, value]);
+      // 日付への勝手な自動変換を防ぐためにシングルクォーテーションを付ける
+      sheet.appendRow(["'" + monthStr, key, value]);
     }
   }
 
