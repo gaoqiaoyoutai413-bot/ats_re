@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
     ChevronLeft, ChevronRight, Clock, Video,
-    CheckCircle2, Calendar, User, X, Check, Ban
+    CheckCircle2, Calendar, User, X, Check, Ban, Copy
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────
@@ -91,6 +91,7 @@ function SchedulePage() {
     const [meetUrl, setMeetUrl] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
     const [booking, setBooking] = useState(false);
+    const [copied, setCopied] = useState(false);
 
     // 週の開始日（月曜日起点）
     const getWeekStart = useCallback(() => {
@@ -222,10 +223,15 @@ function SchedulePage() {
                         </div>
                     </div>
                     {meetUrl && (
-                        <a href={meetUrl} target="_blank" rel="noreferrer"
+                        <button onClick={() => {
+                            navigator.clipboard.writeText(meetUrl);
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 3000);
+                        }}
                             className="flex items-center justify-center gap-2 w-full bg-blue-600 text-white py-4 rounded-xl font-bold text-sm hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200 mb-3">
-                            <Video className="w-4 h-4" /> Google Meet に参加する
-                        </a>
+                            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                            {copied ? 'リンクをコピーしました' : 'Meetのリンクをコピーする'}
+                        </button>
                     )}
                     <p className="text-xs text-gray-400">当日は上記のMeetリンクからご参加ください</p>
                 </div>
