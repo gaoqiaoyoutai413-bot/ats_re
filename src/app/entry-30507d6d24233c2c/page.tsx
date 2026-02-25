@@ -270,12 +270,16 @@ export default function ApplicationForm() {
                                         className="w-full px-4 py-3.5 border border-gray-200 rounded-xl text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all appearance-none bg-white"
                                     >
                                         <option value="">選択してください</option>
-                                        <option>インフラ</option>
                                         <option>ゼロワン</option>
+                                        <option>インフラ</option>
+                                        <option>インフラ(スカウト)</option>
                                         <option>Wantedly</option>
-                                        <option>engage</option>
+                                        <option>Wantedly(スカウト)</option>
                                         <option>リファラル</option>
-                                        <option>マイナビ転職</option>
+                                        <option>キャリタスUC</option>
+                                        <option>CheerCareer</option>
+                                        <option>ユアターン</option>
+                                        <option>ハローワーク</option>
                                         <option>HP</option>
                                         <option>その他（SNSなど）</option>
                                     </select>
