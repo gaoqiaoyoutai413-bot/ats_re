@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
     ChevronLeft, ChevronRight, Clock, Video,
-    CheckCircle2, Calendar, User, X, Star, Copy, Check
+    CheckCircle2, Calendar, User, X, Star, Copy, Check, Globe, Youtube, Music2
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────
@@ -211,7 +211,36 @@ function FinalSchedulePage() {
                             {copied ? 'リンクをコピーしました' : 'Meetのリンクをコピーする'}
                         </button>
                     )}
-                    <p className="text-xs text-gray-400">当日は上記のMeetリンクからご参加ください</p>
+                    <p className="text-xs text-gray-400 mb-8">当日は上記のMeetリンクからご参加ください</p>
+
+                    {/* コンテンツ宣伝セクション */}
+                    <div className="border-t border-gray-100 pt-8 mt-2 relative z-10">
+                        <h3 className="text-sm font-bold text-gray-800 mb-4 tracking-tight">
+                            面接までにぜひご覧ください✨
+                        </h3>
+
+                        {/* YouTube埋め込み (ダミーIDを後で本物に差し替えてください) */}
+                        <div className="w-full aspect-video bg-gray-100 rounded-xl overflow-hidden mb-4 shadow-inner relative">
+                            {/* NOTE: 実際のYouTube動画IDに書き換えてください */}
+                            <iframe
+                                className="absolute inset-0 w-full h-full"
+                                src="https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&mute=1"
+                                title="Company Introduction Video"
+                                frameBorder="0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                            ></iframe>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <a href="https://vexum.co.jp" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
+                                <Globe className="w-4 h-4 text-violet-500" /> 公式サイト
+                            </a>
+                            <a href="https://www.tiktok.com" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
+                                <Music2 className="w-4 h-4 text-black" /> TikTok
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </div>
         );
