@@ -8,6 +8,17 @@ import {
 } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────
+// ヘルパー
+// ─────────────────────────────────────────────────────────
+function getYouTubeEmbedUrl(url: string) {
+    if (!url) return "https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&mute=1";
+    const m1 = url.match(/youtu\.be\/([a-zA-Z0-9_-]+)/);
+    if (m1) return `https://www.youtube.com/embed/${m1[1]}?autoplay=0&mute=1`;
+    const m2 = url.match(/youtube\.com\/watch\?v=([a-zA-Z0-9_-]+)/);
+    if (m2) return `https://www.youtube.com/embed/${m2[1]}?autoplay=0&mute=1`;
+    return url;
+}
+// ─────────────────────────────────────────────────────────
 // 定数・型定義
 // ─────────────────────────────────────────────────────────
 const SLOT_DURATION = 30; // 分
@@ -223,7 +234,7 @@ function FinalSchedulePage() {
                         <div className="w-full aspect-video bg-gray-100 rounded-xl overflow-hidden mb-4 shadow-inner relative">
                             <iframe
                                 className="absolute inset-0 w-full h-full"
-                                src={process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || "https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&mute=1"}
+                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
                                 title="Company Introduction Video"
                                 frameBorder="0"
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
