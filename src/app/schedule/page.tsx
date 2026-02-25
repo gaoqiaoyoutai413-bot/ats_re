@@ -241,12 +241,11 @@ function SchedulePage() {
                             面接までにぜひご覧ください✨
                         </h3>
 
-                        {/* YouTube埋め込み (ダミーIDを後で本物に差し替えてください) */}
+                        {/* YouTube埋め込み */}
                         <div className="w-full aspect-video bg-gray-100 rounded-xl overflow-hidden mb-4 shadow-inner relative">
-                            {/* NOTE: 実際のYouTube動画IDに書き換えてください */}
                             <iframe
                                 className="absolute inset-0 w-full h-full"
-                                src="https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&mute=1"
+                                src={process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || "https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&mute=1"}
                                 title="Company Introduction Video"
                                 frameBorder="0"
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -255,10 +254,10 @@ function SchedulePage() {
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">
-                            <a href="https://vexum.co.jp" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
+                            <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
                                 <Globe className="w-4 h-4 text-blue-500" /> 公式サイト
                             </a>
-                            <a href="https://www.tiktok.com" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
+                            <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
                                 <Music2 className="w-4 h-4 text-black" /> TikTok
                             </a>
                         </div>
