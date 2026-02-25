@@ -844,7 +844,7 @@ export default function DashboardPage() {
                             <button className="flex items-center gap-2 bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors shadow-sm">
                                 <Filter className="w-4 h-4" /> フィルター
                             </button>
-                            <a href="/apply" className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
+                            <a href="/entry-30507d6d24233c2c" className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
                                 <Plus className="w-4 h-4" /> 新規応募者登録
                             </a>
                         </div>
