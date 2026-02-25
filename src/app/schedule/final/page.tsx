@@ -189,92 +189,97 @@ function FinalSchedulePage() {
     // ─── 完了画面 ─────────────────────────────────────────
     if (step === 'done') {
         return (
-            <div className="min-h-screen bg-gradient-to-br from-[#7C3AED] via-[#5B21B6] to-[#4C1D95] relative overflow-hidden flex items-center justify-center p-6">
+            <div className="min-h-screen bg-gradient-to-br from-violet-600 via-violet-700 to-indigo-900 flex items-center justify-center p-6 lg:p-12">
+                <div className="bg-white rounded-3xl shadow-2xl p-8 lg:p-12 max-w-5xl w-full text-center lg:text-left transition-all">
+                    <div className="flex flex-col lg:flex-row gap-10 lg:gap-16">
 
-                <div className="bg-white rounded-3xl shadow-2xl p-10 max-w-md w-full text-center relative z-10">
-                    <div className="w-20 h-20 bg-violet-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                        <CheckCircle2 className="w-10 h-10 text-violet-500" />
-                    </div>
-                    <div className="inline-flex items-center gap-1.5 bg-violet-50 text-violet-600 text-xs font-bold px-3 py-1.5 rounded-full mb-4">
-                        <Star className="w-3.5 h-3.5" /> 最終面接
-                    </div>
-                    <h2 className="text-2xl font-extrabold text-gray-900 mb-2">日程が確定しました！</h2>
-                    <p className="text-gray-400 text-sm mb-6">確認メールをお送りしました</p>
-                    <div className="bg-gray-50 rounded-2xl p-5 text-left space-y-3 mb-6">
-                        <div className="flex items-center gap-3 text-sm font-semibold text-gray-800">
-                            <Calendar className="w-4 h-4 text-violet-500 flex-shrink-0" />
-                            {selectedIso && formatJa(new Date(selectedIso), 'full')}〜
-                            {selectedIso && formatJa(new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000), 'time')}
-                        </div>
-                        <div className="flex items-center gap-3 text-sm text-gray-600">
-                            <User className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                            担当: {interviewerEmail}
-                        </div>
-                    </div>
-                    {meetUrl && (
-                        <button onClick={() => {
-                            navigator.clipboard.writeText(meetUrl);
-                            setCopied(true);
-                            setTimeout(() => setCopied(false), 3000);
-                        }}
-                            className="flex items-center justify-center gap-2 w-full bg-violet-600 text-white py-4 rounded-xl font-bold text-sm hover:bg-violet-700 transition-colors shadow-lg shadow-violet-200 mb-3">
-                            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                            {copied ? 'リンクをコピーしました' : 'Meetのリンクをコピーする'}
-                        </button>
-                    )}
-                    <p className="text-xs text-gray-400 mb-8">当日は上記のMeetリンクからご参加ください</p>
+                        {/* 左カラム：面接情報 */}
+                        <div className="flex-[0.9] flex flex-col justify-center">
+                            <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center text-center mx-auto lg:mx-0 mb-6 shrink-0">
+                                <CheckCircle2 className="w-10 h-10 text-green-500" />
+                            </div>
+                            <h2 className="text-2xl font-extrabold text-gray-900 mb-2">最終面接の日程が確定しました！</h2>
+                            <p className="text-gray-400 text-sm mb-6">確認メールをお送りしました</p>
 
-                    {/* コンテンツ宣伝セクション (新聞風デザイン) */}
-                    <div className="mt-8 pt-6 border-t-4 border-double border-gray-900 text-left relative z-10 w-full">
-                        {/* ヘッダー部分 */}
-                        <div className="flex items-end justify-between border-b-2 border-gray-900 pb-2 mb-4">
-                            <h3 className="font-serif text-2xl font-black text-gray-900 tracking-tighter uppercase">
-                                The VEXUM Times
-                            </h3>
-                            <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest hidden sm:inline-block">
-                                SPECIAL EDITION
-                            </span>
+                            <div className="bg-gray-50 rounded-2xl p-5 text-left space-y-3 mb-6">
+                                <div className="flex items-center gap-3 text-sm font-semibold text-gray-800">
+                                    <Calendar className="w-4 h-4 text-violet-500 flex-shrink-0" />
+                                    {selectedIso && formatJa(new Date(selectedIso), 'full')}〜
+                                    {selectedIso && formatJa(new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000), 'time')}
+                                </div>
+                                <div className="flex items-center gap-3 text-sm text-gray-600">
+                                    <User className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                                    担当: {interviewerEmail}
+                                </div>
+                            </div>
+
+                            {meetUrl && (
+                                <button onClick={() => {
+                                    navigator.clipboard.writeText(meetUrl);
+                                    setCopied(true);
+                                    setTimeout(() => setCopied(false), 3000);
+                                }}
+                                    className="flex items-center justify-center gap-2 w-full bg-violet-600 text-white py-4 rounded-xl font-bold text-sm hover:bg-violet-700 transition-colors shadow-lg shadow-violet-200 mb-3">
+                                    {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                    {copied ? 'リンクをコピーしました' : 'Meetのリンクをコピーする'}
+                                </button>
+                            )}
+                            <p className="text-xs text-center lg:text-left text-gray-400">当日は上記のMeetリンクからご参加ください</p>
                         </div>
 
-                        {/* メイン記事 (動画) */}
-                        <div className="mb-6">
-                            <p className="font-bold text-sm text-gray-900 mb-2 font-serif leading-tight flex items-center gap-2">
-                                <span className="bg-gray-900 text-white px-2 py-0.5 text-[10px] whitespace-nowrap">PICK UP</span>
-                                面接前にチェックしたい最新トピック
-                            </p>
-                            <div className="w-full aspect-video bg-[#ebe7e0] border border-gray-400 p-1.5 shadow-sm relative">
-                                <iframe
-                                    className="absolute inset-[6px] w-[calc(100%-12px)] h-[calc(100%-12px)]"
-                                    src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
-                                    title="Company Introduction Video"
-                                    frameBorder="0"
-                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                    allowFullScreen
-                                ></iframe>
+                        {/* 右カラム：コンテンツ宣伝セクション (新聞風デザイン) */}
+                        <div className="flex-[1.1] border-t-4 lg:border-t-0 lg:border-l-4 border-double border-gray-900 pt-8 lg:pt-0 lg:pl-10 text-left relative z-10 w-full flex flex-col justify-center">
+                            {/* ヘッダー部分 */}
+                            <div className="flex items-end justify-between border-b-2 border-gray-900 pb-2 mb-6">
+                                <h3 className="font-serif text-3xl font-black text-gray-900 tracking-tighter uppercase">
+                                    The VEXUM Times
+                                </h3>
+                                <span className="text-xs font-bold text-gray-500 uppercase tracking-widest hidden sm:inline-block">
+                                    SPECIAL EDITION
+                                </span>
+                            </div>
+
+                            {/* メイン記事 (動画) */}
+                            <div className="mb-6">
+                                <p className="font-bold text-sm text-gray-900 mb-2 font-serif leading-tight flex items-center gap-2">
+                                    <span className="bg-gray-900 text-white px-2 py-0.5 text-[10px] whitespace-nowrap">PICK UP</span>
+                                    面接前にチェックしたい最新トピック
+                                </p>
+                                <div className="w-full aspect-video bg-[#ebe7e0] border border-gray-400 p-1.5 shadow-sm relative">
+                                    <iframe
+                                        className="absolute inset-[6px] w-[calc(100%-12px)] h-[calc(100%-12px)]"
+                                        src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
+                                        title="Company Introduction Video"
+                                        frameBorder="0"
+                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                        allowFullScreen
+                                    ></iframe>
+                                </div>
+                            </div>
+
+                            {/* サブ記事 (リンク) */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-gray-300 pt-6">
+                                <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block group">
+                                    <div className="flex items-center gap-2 mb-2 text-gray-900">
+                                        <Globe className="w-4 h-4 flex-shrink-0 text-violet-500" />
+                                        <h4 className="font-black text-sm font-serif group-hover:underline decoration-2 underline-offset-2">公式WEBサイト</h4>
+                                    </div>
+                                    <p className="text-xs text-gray-600 leading-relaxed text-balance">
+                                        株式会社VEXUMの事業内容や、個性豊かなメンバー紹介、私たちが目指すミッションやビジョンを詳しく掲載しています。ぜひ面接前にご覧いただき、私たちのカルチャーに触れてみてください。
+                                    </p>
+                                </a>
+                                <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="block group sm:border-l border-gray-300 sm:pl-6 border-t sm:border-t-0 pt-4 sm:pt-0">
+                                    <div className="flex items-center gap-2 mb-2 text-gray-900">
+                                        <Music2 className="w-4 h-4 flex-shrink-0" />
+                                        <h4 className="font-black text-sm font-serif group-hover:underline decoration-2 underline-offset-2">TikTok公式</h4>
+                                    </div>
+                                    <p className="text-xs text-gray-600 leading-relaxed text-balance">
+                                        社内のリアルな雰囲気や、日常の様子をショート動画でお届け中！社員のインタビューや、オフィスでのちょっとした裏話なども随時更新しています。フォロー＆いいねをお待ちしております。
+                                    </p>
+                                </a>
                             </div>
                         </div>
 
-                        {/* サブ記事 (リンク) */}
-                        <div className="grid grid-cols-2 gap-4 border-t border-gray-300 pt-4">
-                            <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block group">
-                                <div className="flex items-center gap-1.5 mb-1.5 text-gray-900">
-                                    <Globe className="w-3.5 h-3.5 flex-shrink-0" />
-                                    <h4 className="font-black text-xs font-serif group-hover:underline decoration-2 underline-offset-2 line-clamp-1">公式WEBサイト</h4>
-                                </div>
-                                <p className="text-[10px] text-gray-600 leading-relaxed line-clamp-3">
-                                    VEXUMの事業内容やメンバー紹介、ミッションなどが掲載されています。
-                                </p>
-                            </a>
-                            <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="block group border-l border-gray-300 pl-4">
-                                <div className="flex items-center gap-1.5 mb-1.5 text-gray-900">
-                                    <Music2 className="w-3.5 h-3.5 flex-shrink-0" />
-                                    <h4 className="font-black text-xs font-serif group-hover:underline decoration-2 underline-offset-2 line-clamp-1">TikTok公式</h4>
-                                </div>
-                                <p className="text-[10px] text-gray-600 leading-relaxed line-clamp-3">
-                                    社内のリアルな雰囲気や、日常の様子をショート動画でお届け中！
-                                </p>
-                            </a>
-                        </div>
                     </div>
                 </div>
             </div>
