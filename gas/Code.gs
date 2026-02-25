@@ -81,6 +81,10 @@ function handleAction(action, params) {
         return jsonResponse(startOnboarding(params.applicant_id, params.admin_email, params.admin_slack_id));
       case 'debug':
         return jsonResponse(debugInfo(params.assignee_email));
+      case 'debug_kpi':
+        const ss = SpreadsheetApp.getActiveSpreadsheet();
+        const kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
+        return jsonResponse(kpiSheet ? kpiSheet.getDataRange().getValues() : { error: "No KPI sheet" });
       default:
         return jsonResponse({ error: 'Unknown action: ' + action });
     }
@@ -865,9 +869,15 @@ function syncKpiSheet() {
   // 現在の月の列を探す（B列目以降、3列おき「目標/実績/％」を想定）
   let colIdx = -1;
   for (let j = 1; j < monthRow.length; j++) {
-    if (monthRow[j] === currentMonth) {
-      colIdx = j + 2; // 「実績」列 (目標=j+1, 実績=j+2)
-      break;
+    let rawMonth = monthRow[j];
+    if (rawMonth) {
+      if (rawMonth instanceof Date) {
+        rawMonth = Utilities.formatDate(rawMonth, "GMT+9", "yyyy/MM");
+      }
+      if (String(rawMonth).trim() === currentMonth) {
+        colIdx = j + 2; // 「実績」列 (目標=j+1, 実績=j+2)
+        break;
+      }
     }
   }
 
@@ -913,105 +923,64 @@ function syncKpiSheet() {
 }
 
 /**
- * KPIシートから各月の目標値を取得する
+ * KPIシートから各月の目標値を取得する（新：ATS_Goalsシートから取得）
  */
 function getKpiGoals() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
-  if (!kpiSheet) return {};
-
-  const data = kpiSheet.getDataRange().getValues();
-  if (data.length < 2) return {};
-
-  const monthRow = data[0]; 
+  let sheet = ss.getSheetByName('ATS_Goals');
   const result = {};
 
-  // 列を走査して月を見つける（1行目）
-  for (let j = 1; j < monthRow.length; j++) {
-    let rawMonth = monthRow[j];
-    if (rawMonth) {
-      if (rawMonth instanceof Date) {
-        rawMonth = Utilities.formatDate(rawMonth, "GMT+9", "yyyy/MM");
-      }
-      const monthStr = String(rawMonth).trim().replace('/', '-'); // yyyy-MM形式
-      
-      const goals = {};
-      // 3行目以降のラベルと目標値(j列目)のペアを取得
-      for (let i = 2; i < data.length; i++) {
-        const label = String(data[i][0]).trim();
-        const goalValue = data[i][j];
-        if (label && goalValue !== '' && goalValue !== undefined) {
-          goals[label] = goalValue;
-        }
-      }
-      result[monthStr] = goals;
-    }
+  if (!sheet) {
+    // シートが存在しない場合は作成して空にする
+    sheet = ss.insertSheet('ATS_Goals');
+    sheet.appendRow(['Month', 'Label', 'GoalValue']);
+    return {};
   }
-  
+
+  const data = sheet.getDataRange().getValues();
+  // 2行目から読み込み
+  for (let i = 1; i < data.length; i++) {
+    const month = String(data[i][0]).trim();
+    const label = String(data[i][1]).trim();
+    const value = data[i][2];
+
+    if (!month || !label) continue;
+
+    if (!result[month]) result[month] = {};
+    result[month][label] = value;
+  }
   return result;
 }
 
 /**
- * KPIシートに各月の目標値を保存・更新する
+ * KPIシートに各月の目標値を保存・更新する（新：ATS_Goalsシートに保存）
  * @param {string} monthStr - 'yyyy-MM' 形式
  * @param {object} goals - { '応募数': 100, 'Wantedly': 50, ... }
  */
 function setKpiGoals(monthStr, goals) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const kpiSheet = ss.getSheetByName(KPI_SHEET_NAME);
-  if (!kpiSheet) throw new Error('KPIシートが見つかりません');
+  let sheet = ss.getSheetByName('ATS_Goals');
+  
+  // シートがなければ作成
+  if (!sheet) {
+    sheet = ss.insertSheet('ATS_Goals');
+    sheet.appendRow(['Month', 'Label', 'GoalValue']);
+  }
 
-  const formattedMonth = monthStr.replace('-', '/'); // 'yyyy/MM'
-
-  let data = kpiSheet.getDataRange().getValues();
-  let monthRow = data[0];
-  let targetColIdx = -1;
-
-  // 1行目から該当月を検索
-  for (let j = 1; j < monthRow.length; j++) {
-    let rawMonth = monthRow[j];
-    if (rawMonth) {
-      if (rawMonth instanceof Date) {
-        rawMonth = Utilities.formatDate(rawMonth, "GMT+9", "yyyy/MM");
-      }
-      if (String(rawMonth).trim() === formattedMonth) {
-        targetColIdx = j + 1; // Googleスプレッドシートは1-indexed (配列index j は j+1 列目)
-        break;
-      }
+  // 既存の該当月のデータをまとめて削除（下から削除して行ズレを防ぐ）
+  const data = sheet.getDataRange().getValues();
+  for (let i = data.length - 1; i > 0; i--) { 
+    const m = String(data[i][0]).trim();
+    if (m === String(monthStr).trim()) {
+      sheet.deleteRow(i + 1);
     }
   }
 
-  // 月の列がなければ新規作成
-  if (targetColIdx === -1) {
-    targetColIdx = kpiSheet.getLastColumn() + 1;
-    // ヘッダ行を追加
-    kpiSheet.getRange(1, targetColIdx).setValue(formattedMonth);
-    kpiSheet.getRange(2, targetColIdx, 1, 3).setValues([['目標', '実績', '％']]);
-    
-    // データ再取得
-    SpreadsheetApp.flush();
-    data = kpiSheet.getDataRange().getValues();
-  }
-
-  // 既存のラベル（A列）の行番号をマップ化
-  const labelRowMap = {};
-  for (let i = 2; i < data.length; i++) {
-    const label = String(data[i][0]).trim();
-    if (label) {
-      labelRowMap[label] = i + 1; // 1-indexed
-    }
-  }
-
-  // goalsをループして書き込み
+  // 新しいデータを追加
   for (const [key, value] of Object.entries(goals)) {
-    let rowNum = labelRowMap[key];
-    if (!rowNum) {
-      // ラベルが存在しない場合は最終行に追加
-      rowNum = kpiSheet.getLastRow() + 1;
-      kpiSheet.getRange(rowNum, 1).setValue(key);
-      labelRowMap[key] = rowNum; // キャッシュ更新
+    if (value !== '' && value !== null && value !== undefined) {
+      sheet.appendRow([monthStr, key, value]);
     }
-    kpiSheet.getRange(rowNum, targetColIdx).setValue(value);
   }
 
   SpreadsheetApp.flush();
