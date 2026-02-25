@@ -243,30 +243,55 @@ function SchedulePage() {
                     )}
                     <p className="text-xs text-gray-400 mb-8">当日は上記のMeetリンクからご参加ください</p>
 
-                    {/* コンテンツ宣伝セクション */}
-                    <div className="border-t border-gray-100 pt-8 mt-2">
-                        <h3 className="text-sm font-bold text-gray-800 mb-4 tracking-tight">
-                            面接までにぜひご覧ください✨
-                        </h3>
-
-                        {/* YouTube埋め込み */}
-                        <div className="w-full aspect-video bg-gray-100 rounded-xl overflow-hidden mb-4 shadow-inner relative">
-                            <iframe
-                                className="absolute inset-0 w-full h-full"
-                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
-                                title="Company Introduction Video"
-                                frameBorder="0"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                allowFullScreen
-                            ></iframe>
+                    {/* コンテンツ宣伝セクション (新聞風デザイン) */}
+                    <div className="mt-8 pt-6 border-t-4 border-double border-gray-900 text-left relative z-10 w-full">
+                        {/* ヘッダー部分 */}
+                        <div className="flex items-end justify-between border-b-2 border-gray-900 pb-2 mb-4">
+                            <h3 className="font-serif text-2xl font-black text-gray-900 tracking-tighter uppercase">
+                                The VEXUM Times
+                            </h3>
+                            <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest hidden sm:inline-block">
+                                SPECIAL EDITION
+                            </span>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
-                            <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
-                                <Globe className="w-4 h-4 text-blue-500" /> 公式サイト
+                        {/* メイン記事 (動画) */}
+                        <div className="mb-6">
+                            <p className="font-bold text-sm text-gray-900 mb-2 font-serif leading-tight flex items-center gap-2">
+                                <span className="bg-gray-900 text-white px-2 py-0.5 text-[10px] whitespace-nowrap">PICK UP</span>
+                                面接前にチェックしたい最新トピック
+                            </p>
+                            <div className="w-full aspect-video bg-[#ebe7e0] border border-gray-400 p-1.5 shadow-sm relative">
+                                <iframe
+                                    className="absolute inset-[6px] w-[calc(100%-12px)] h-[calc(100%-12px)]"
+                                    src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
+                                    title="Company Introduction Video"
+                                    frameBorder="0"
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                    allowFullScreen
+                                ></iframe>
+                            </div>
+                        </div>
+
+                        {/* サブ記事 (リンク) */}
+                        <div className="grid grid-cols-2 gap-4 border-t border-gray-300 pt-4">
+                            <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block group">
+                                <div className="flex items-center gap-1.5 mb-1.5 text-gray-900">
+                                    <Globe className="w-3.5 h-3.5 flex-shrink-0" />
+                                    <h4 className="font-black text-xs font-serif group-hover:underline decoration-2 underline-offset-2 line-clamp-1">公式WEBサイト</h4>
+                                </div>
+                                <p className="text-[10px] text-gray-600 leading-relaxed line-clamp-3">
+                                    VEXUMの事業内容やメンバー紹介、ミッションなどが掲載されています。
+                                </p>
                             </a>
-                            <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 bg-gray-50 hover:bg-gray-100 text-gray-700 p-3 rounded-xl transition-colors text-xs font-bold border border-gray-200 shadow-sm">
-                                <Music2 className="w-4 h-4 text-black" /> TikTok
+                            <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="block group border-l border-gray-300 pl-4">
+                                <div className="flex items-center gap-1.5 mb-1.5 text-gray-900">
+                                    <Music2 className="w-3.5 h-3.5 flex-shrink-0" />
+                                    <h4 className="font-black text-xs font-serif group-hover:underline decoration-2 underline-offset-2 line-clamp-1">TikTok公式</h4>
+                                </div>
+                                <p className="text-[10px] text-gray-600 leading-relaxed line-clamp-3">
+                                    社内のリアルな雰囲気や、日常の様子をショート動画でお届け中！
+                                </p>
                             </a>
                         </div>
                     </div>
