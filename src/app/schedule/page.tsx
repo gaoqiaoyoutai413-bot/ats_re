@@ -213,17 +213,17 @@ function SchedulePage() {
     if (step === 'done') {
         return (
             <div className="min-h-screen bg-gradient-to-br from-[#0066FF] via-[#0044CC] to-[#003399] flex items-center justify-center p-6 lg:p-12">
-                <div className="bg-white rounded-3xl shadow-2xl p-8 lg:p-12 max-w-5xl w-full text-center lg:text-left transition-all">
-                    <div className="flex flex-col lg:flex-row gap-10 lg:gap-16">
-
+                <div className="bg-white rounded-3xl shadow-2xl p-8 lg:p-12 max-w-7xl w-full text-center lg:text-left transition-all">
+                    <div className="flex flex-col lg:flex-row gap-10 lg:gap-12">
+                        
                         {/* 左カラム：面接情報 */}
-                        <div className="flex-[0.9] flex flex-col justify-center">
+                        <div className="lg:w-[320px] shrink-0 flex flex-col justify-center">
                             <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center text-center mx-auto lg:mx-0 mb-6 shrink-0">
                                 <CheckCircle2 className="w-10 h-10 text-green-500" />
                             </div>
                             <h2 className="text-2xl font-extrabold text-gray-900 mb-2">面接日程が確定しました！</h2>
                             <p className="text-gray-400 text-sm mb-6">確認メールをお送りしました</p>
-
+                            
                             <div className="bg-gray-50 rounded-2xl p-5 text-left space-y-3 mb-6">
                                 <div className="flex items-center gap-3 text-sm font-semibold text-gray-800">
                                     <Calendar className="w-4 h-4 text-blue-500 flex-shrink-0" />
@@ -235,7 +235,7 @@ function SchedulePage() {
                                     担当: {selectedSlot?.email}
                                 </div>
                             </div>
-
+                            
                             {meetUrl && (
                                 <button onClick={() => {
                                     navigator.clipboard.writeText(meetUrl);
@@ -251,60 +251,123 @@ function SchedulePage() {
                         </div>
 
                         {/* 右カラム：コンテンツ宣伝セクション (新聞風デザイン) */}
-                        <div className="flex-[1.1] border-t-4 lg:border-t-0 lg:border-l-4 border-double border-gray-900 pt-8 lg:pt-0 lg:pl-10 text-left relative z-10 w-full flex flex-col justify-center">
+                        <div className="flex-1 border-t-4 lg:border-t-0 lg:border-l-4 border-double border-gray-900 pt-8 lg:pt-0 lg:pl-10 text-left relative z-10 w-full flex flex-col justify-center">
+                            
                             {/* ヘッダー部分 */}
-                            <div className="flex items-end justify-between border-b-2 border-gray-900 pb-2 mb-6">
-                                <h3 className="font-serif text-3xl font-black text-gray-900 tracking-tighter uppercase">
+                            <div className="flex flex-col items-center justify-center border-b-[3px] border-gray-900 pb-3 mb-6 relative">
+                                <h3 className="font-serif text-4xl xl:text-5xl font-black text-gray-900 tracking-tighter uppercase mt-2">
                                     The VEXUM Times
                                 </h3>
-                                <span className="text-xs font-bold text-gray-500 uppercase tracking-widest hidden sm:inline-block">
-                                    SPECIAL EDITION
-                                </span>
-                            </div>
-
-                            {/* メイン記事 (動画) */}
-                            <div className="mb-6">
-                                <p className="font-bold text-sm text-gray-900 mb-2 font-serif leading-tight flex items-center gap-2">
-                                    <span className="bg-gray-900 text-white px-2 py-0.5 text-[10px] whitespace-nowrap">PICK UP</span>
-                                    面接前にチェックしたい最新トピック
-                                </p>
-                                <div className="w-full aspect-video bg-[#ebe7e0] border border-gray-400 p-1.5 shadow-sm relative">
-                                    <iframe
-                                        className="absolute inset-[6px] w-[calc(100%-12px)] h-[calc(100%-12px)]"
-                                        src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
-                                        title="Company Introduction Video"
-                                        frameBorder="0"
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                    ></iframe>
+                                <div className="w-full flex justify-between items-center text-[10px] md:text-xs font-bold text-gray-800 uppercase tracking-widest mt-3 border-t border-b border-gray-300 py-1.5">
+                                    <span>Vol. 1</span>
+                                    <span>株式会社VEXUMのご紹介</span>
+                                    <span>SPECIAL EDITION</span>
                                 </div>
                             </div>
 
-                            {/* サブ記事 (リンク) */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-t border-gray-300 pt-6">
-                                <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block group">
-                                    <div className="flex items-center gap-2 mb-2 text-gray-900">
-                                        <Globe className="w-4 h-4 flex-shrink-0 text-blue-500" />
-                                        <h4 className="font-black text-sm font-serif group-hover:underline decoration-2 underline-offset-2">公式WEBサイト</h4>
+                            {/* トップ記事＆動画エリア */}
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 border-b border-gray-300 pb-6 mb-6">
+                                {/* 左: ビジョンと事業内容 */}
+                                <div className="md:col-span-8 flex flex-col gap-5 md:pr-6 md:border-r border-gray-300">
+                                    {/* 1. ビジョン */}
+                                    <div>
+                                        <h4 className="font-serif font-black text-2xl xl:text-[26px] leading-[1.3] mb-3 text-gray-900 tracking-tight">
+                                            「AI×ベーシックインカム」で<br />すべての人に挑戦の自由を
+                                        </h4>
+                                        <p className="text-[13px] leading-[1.8] text-justify text-gray-800 font-serif first-letter:text-4xl first-letter:font-black first-letter:float-left first-letter:mr-2">
+                                            私たちは、AIによって圧倒的な生産性向上を実現し、それによって生み出された富を原資として、将来的に「企業内ベーシックインカム」のような安心できる土台を築くことを目指しています。失敗を恐れずに誰もが新しい目標に挑戦できる社会を、技術の力で実現するのが私たちのミッションです。
+                                        </p>
                                     </div>
-                                    <p className="text-xs text-gray-600 leading-relaxed text-balance">
-                                        株式会社VEXUMの事業内容や、個性豊かなメンバー紹介、私たちが目指すミッションやビジョンを詳しく掲載しています。ぜひ面接前にご覧いただき、私たちのカルチャーに触れてみてください。
-                                    </p>
-                                </a>
-                                <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="block group sm:border-l border-gray-300 sm:pl-6 border-t sm:border-t-0 pt-4 sm:pt-0">
-                                    <div className="flex items-center gap-2 mb-2 text-gray-900">
-                                        <Music2 className="w-4 h-4 flex-shrink-0" />
-                                        <h4 className="font-black text-sm font-serif group-hover:underline decoration-2 underline-offset-2">TikTok公式</h4>
+                                    
+                                    {/* 2. 事業内容 & 3. 組織文化 */}
+                                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 pt-4 border-t border-gray-200">
+                                        <div>
+                                            <span className="bg-gray-900 text-white px-2 py-[2px] text-[10px] font-sans font-bold uppercase mb-2 inline-block">事業内容</span>
+                                            <h5 className="font-serif font-bold text-base mb-2 leading-[1.3]">現場に入り込む<br/>AI実装支援「Aris」</h5>
+                                            <p className="text-xs leading-[1.7] text-justify text-gray-800 font-serif">
+                                                主力事業の「Aris」は、単なるツールの提供ではなく、AIに強い専門人材がクライアント企業に「常駐」するBPOサービスです。現場の課題を直接見つけ出し、自動化や社員教育までを一気通貫で伴走します。
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <span className="bg-gray-900 text-white px-2 py-[2px] text-[10px] font-sans font-bold uppercase mb-2 inline-block">組織文化</span>
+                                            <h5 className="font-serif font-bold text-base mb-2 leading-[1.3]">20代が主役の<br/>フラットな環境</h5>
+                                            <p className="text-xs leading-[1.7] text-justify text-gray-800 font-serif">
+                                                メンバーの平均年齢は20代で、役職や年齢に関係なく意見を戦わせることができる非常にフラットな社風です。リモートワークを併用しつつも、オフィスに集まってアイデアを出し合う活発なコミュニケーションが特徴です。
+                                            </p>
+                                        </div>
                                     </div>
-                                    <p className="text-xs text-gray-600 leading-relaxed text-balance">
-                                        社内のリアルな雰囲気や、日常の様子をショート動画でお届け中！社員のインタビューや、オフィスでのちょっとした裏話なども随時更新しています。フォロー＆いいねをお待ちしております。
-                                    </p>
-                                </a>
+                                </div>
+
+                                {/* 右: 動画エリア */}
+                                <div className="md:col-span-4 flex flex-col items-center justify-center">
+                                    <div className="w-full">
+                                        <span className="bg-red-600 text-white px-2 py-[2px] text-[10px] font-sans font-bold uppercase mb-2 inline-block tracking-wider">Play Video</span>
+                                        <div className="w-full aspect-video bg-[#ebe7e0] border border-gray-400 p-1.5 shadow-sm relative mb-2">
+                                            <iframe
+                                                className="absolute inset-[6px] w-[calc(100%-12px)] h-[calc(100%-12px)] grayscale hover:grayscale-0 transition-all duration-300"
+                                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
+                                                title="Company Introduction Video"
+                                                frameBorder="0"
+                                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                                allowFullScreen
+                                            ></iframe>
+                                        </div>
+                                        <p className="text-[11px] font-serif text-center italic text-gray-500">面接前にチェックしたい最新トピック</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* ボトム記事＆リンクエリア */}
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                                {/* 左: インターンシップ & 応募者へ */}
+                                <div className="md:col-span-8 grid grid-cols-1 xl:grid-cols-2 gap-5 md:pr-6 md:border-r border-gray-300">
+                                    <div>
+                                        <h4 className="font-serif font-black text-base mb-2 border-l-[3px] border-gray-900 pl-2 leading-[1.3]">学生を「アシスタント」<br/>扱いにしない</h4>
+                                        <p className="text-[11px] leading-[1.7] text-justify text-gray-800 font-serif">
+                                            VEXUMのインターンは、資料作成などの補助業務ではなく、一人の「AI担当者」として企業の経営層へ提案したり現場の仕組みを構築したりするプロの役割を担います。この実戦経験を経て、卒業生はデロイトトーマツ、PwC等へのトップファームへ多数輩出されています。
+                                        </p>
+                                    </div>
+                                    <div className="bg-gray-50 p-4 border border-gray-300 relative font-serif shadow-sm">
+                                        <div className="absolute top-0 left-0 w-full h-[3px] bg-gray-900"></div>
+                                        <h4 className="font-black text-center text-[15px] mb-2 leading-tight mt-1">
+                                            《 応募者の皆様へ 》<br/>
+                                            <span className="text-[13px] font-normal text-gray-700 mt-1 block">知識よりも「主体性」</span>
+                                        </h4>
+                                        <p className="text-[11px] leading-[1.7] text-justify text-gray-800">
+                                            入社時点でAIの専門知識があることは必須ではありません。大切なのは「未知の領域への好奇心」と、任された仕事を「やりきる力」です。社会をアップデートしたい熱意を持つ方にとって、最高の打席を用意してお待ちしています。
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* 右: AD リンク */}
+                                <div className="md:col-span-4 flex flex-col gap-4 justify-center">
+                                    {/* AD 1 */}
+                                    <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block border-[3px] border-gray-900 p-3 hover:bg-gray-100 transition-colors group relative overflow-hidden bg-white">
+                                        <div className="absolute top-0 right-0 bg-gray-900 text-white text-[8px] font-sans px-1.5 py-0.5">AD</div>
+                                        <div className="flex items-center gap-2 mb-1.5">
+                                            <Globe className="w-5 h-5 text-gray-900 group-hover:text-blue-600 transition-colors shrink-0" />
+                                            <h5 className="font-black text-[13px] uppercase font-serif tracking-wide border-b border-gray-900 pb-0.5">公式WEBサイト</h5>
+                                        </div>
+                                        <p className="text-[10px] leading-snug text-gray-600 font-sans mt-0.5">
+                                            VEXUMの事業内容やメンバー紹介、ミッションなどを詳しく紹介しています。
+                                        </p>
+                                    </a>
+                                    {/* AD 2 */}
+                                    <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="block border border-dashed border-gray-500 p-3 hover:bg-gray-100 transition-colors group relative overflow-hidden bg-gray-50">
+                                        <div className="absolute top-0 left-0 bg-gray-300 text-gray-700 text-[8px] font-sans px-1.5 py-0.5">SPONSORED</div>
+                                        <div className="flex items-center gap-2 mb-1.5 mt-2">
+                                            <Music2 className="w-5 h-5 text-gray-900 shrink-0" />
+                                            <h5 className="font-black text-[13px] uppercase font-serif tracking-wide border-b border-gray-500 pb-0.5">TikTok公式</h5>
+                                        </div>
+                                        <p className="text-[10px] leading-snug text-gray-600 font-sans mt-0.5">
+                                            リアルな雰囲気や日常の様子をショート動画でお届け！社員のインタビューも！
+                                        </p>
+                                    </a>
+                                </div>
                             </div>
                         </div>
 
-                    </div>
-                </div>
+                    </div></div>
             </div>
         );
     }
