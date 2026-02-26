@@ -229,8 +229,8 @@ function SchedulePage() {
                                 <div className="flex flex-col">
                                     <span className="text-[10px] text-gray-500 mb-0.5">予約日時</span>
                                     <span>
-                                        {selectedSlot ? formatJa(new Date(selectedSlot.iso), 'full') : selectedIso ? formatJa(new Date(selectedIso), 'full') : ''}〜
-                                        {selectedSlot ? formatJa(new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000), 'time') : selectedIso ? formatJa(new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000), 'time') : ''}
+                                        {selectedSlot ? formatJa(new Date(selectedSlot.iso), 'full') : ''}〜
+                                        {selectedSlot ? formatJa(new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000), 'time') : ''}
                                     </span>
                                 </div>
                             </div>
@@ -238,7 +238,7 @@ function SchedulePage() {
                                 <User className="w-5 h-5 text-gray-400 flex-shrink-0" />
                                 <div className="flex flex-col">
                                     <span className="text-[10px] text-gray-500 mb-0.5">担当者</span>
-                                    <span className="font-medium text-gray-900">{typeof interviewerEmail !== 'undefined' ? interviewerEmail : selectedSlot?.email}</span>
+                                    <span className="font-medium text-gray-900">{selectedSlot?.email}</span>
                                 </div>
                             </div>
                         </div>
