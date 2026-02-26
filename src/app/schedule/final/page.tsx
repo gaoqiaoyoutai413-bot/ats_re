@@ -333,7 +333,7 @@ function FinalSchedulePage() {
                                         <div className="w-full aspect-video border-[1.5px] border-gray-600 p-1 shadow-sm relative mb-0.5 opacity-90 hover:opacity-100 transition-opacity">
                                             <iframe
                                                 className="absolute inset-[4px] w-[calc(100%-8px)] h-[calc(100%-8px)] grayscale hover:grayscale-0 transition-all duration-300"
-                                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
+                                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL_2 || '')}
                                                 title="Company Introduction Video 2"
                                                 frameBorder="0"
                                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -351,7 +351,7 @@ function FinalSchedulePage() {
                                         <div className="w-full aspect-video border-[1.5px] border-gray-600 p-1 shadow-sm relative mb-0.5 opacity-90 hover:opacity-100 transition-opacity">
                                             <iframe
                                                 className="absolute inset-[4px] w-[calc(100%-8px)] h-[calc(100%-8px)] grayscale hover:grayscale-0 transition-all duration-300"
-                                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL || '')}
+                                                src={getYouTubeEmbedUrl(process.env.NEXT_PUBLIC_PROMO_YOUTUBE_URL_3 || '')}
                                                 title="Company Introduction Video 3"
                                                 frameBorder="0"
                                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
