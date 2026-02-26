@@ -787,9 +787,20 @@ export default function DashboardPage() {
         fetchData();
     }, [fetchData]);
 
-    const filtered = applicants.filter((a) =>
-        (a.name || '').includes(query) || (a.email || '').includes(query) || (a.status || '').includes(query)
-    );
+    const filtered = applicants.filter((a) => {
+        const q = query.toLowerCase();
+        return (
+            (a.name || '').toLowerCase().includes(q) ||
+            (a.email || '').toLowerCase().includes(q) ||
+            (a.status || '').toLowerCase().includes(q) ||
+            (a.location || '').toLowerCase().includes(q) ||
+            (a.recruiting_channel || '').toLowerCase().includes(q) ||
+            (a.assignee_email || '').toLowerCase().includes(q) ||
+            (a.interview_date || '').toLowerCase().includes(q) ||
+            (a.final_assignee_email || '').toLowerCase().includes(q) ||
+            (a.final_interview_date || '').toLowerCase().includes(q)
+        );
+    });
 
     const kpi = {
         total: applicants.length,
