@@ -35,6 +35,7 @@ interface MonthlyStat {
         fail1: number;
         failFinal: number;
         dropBefore1: number;
+        channels: Record<string, number>;
     };
     goals?: Record<string, number | string>;
 }
@@ -184,6 +185,17 @@ export default function ReportsPage() {
             csvContent += `${row.label},${actualPercent}%,${goalStr},${achievement}\n`;
         });
 
+        // 媒体別
+        if (statsData.reportChannels && statsData.reportChannels.length > 0) {
+            csvContent += `\n--- 媒体別 ---\n`;
+            statsData.reportChannels.forEach((ch: string) => {
+                const actual = monthStat.counts.channels ? (monthStat.counts.channels[ch] || 0) : 0;
+                const goalRaw = monthStat.goals?.[ch];
+                const achievement = goalRaw ? Math.round((actual / Number(goalRaw)) * 100) + '%' : '-';
+                csvContent += `${ch},${actual},${goalRaw || '-'},${achievement}\n`;
+            });
+        }
+
         const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -234,13 +246,18 @@ export default function ReportsPage() {
             const interviewFinal = list.filter(a => STATUS_GROUPS.FINAL_INTERVIEW.includes(a.status)).length;
             // 最終合格数
             const passFinal = list.filter(a => STATUS_GROUPS.PHASE_B.includes(a.status)).length;
-
             const fail1 = list.filter(a => a.status === '1次不合格').length;
             const failFinal = list.filter(a => a.status === '最終不合格').length;
             const dropBefore1 = list.filter(a => a.status === '1次前連絡不能').length;
 
+            const channels: Record<string, number> = {};
+            list.forEach(a => {
+                const c = a.recruiting_channel || '未設定';
+                channels[c] = (channels[c] || 0) + 1;
+            });
+
             return {
-                all, res1, interview1, pass1, resFinal, interviewFinal, passFinal, fail1, failFinal, dropBefore1
+                all, res1, interview1, pass1, resFinal, interviewFinal, passFinal, fail1, failFinal, dropBefore1, channels
             };
         };
 
@@ -284,7 +301,23 @@ export default function ReportsPage() {
         const channelData = Object.entries(channels).map(([name, value]) => ({ name, value }))
             .sort((a, b) => b.value - a.value);
 
-        return { overall, monthlyStats, funnelData, channelData };
+        const dynamicChannels = new Set<string>();
+        filteredApplicants.forEach(a => {
+            if (a.recruiting_channel && a.recruiting_channel !== '未設定') {
+                dynamicChannels.add(a.recruiting_channel);
+            }
+        });
+        Object.values(kpiGoals).forEach((mGoals: any) => {
+            Object.keys(mGoals).forEach(k => {
+                const FUNNEL_KEYS = ['応募数', '一次予約数', '一次面接数', '一次合格数', '最終予約数', '最終面接数', '最終合格数'];
+                if (!FUNNEL_KEYS.includes(k) && !k.endsWith('率') && !k.endsWith('数')) {
+                    dynamicChannels.add(k);
+                }
+            });
+        });
+        const reportChannels = Array.from(dynamicChannels).sort();
+
+        return { overall, monthlyStats, funnelData, channelData, reportChannels };
     }, [filteredApplicants, kpiGoals]);
 
     if (loading) {
@@ -542,6 +575,39 @@ export default function ReportsPage() {
                                         })}
                                     </tr>
                                 ))}
+
+                                {/* 媒体別セクション */}
+                                {stats.reportChannels && stats.reportChannels.length > 0 && (
+                                    <>
+                                        <tr className="bg-gray-50/50"><td colSpan={7} className="py-2 px-4 text-[10px] font-bold text-gray-400 uppercase tracking-widest">媒体別実績（人数）</td></tr>
+                                        {stats.reportChannels.map((ch: string) => (
+                                            <tr key={`ch-${ch}`} className="hover:bg-indigo-50/30 transition-colors">
+                                                <td className="py-4 px-4 text-xs font-bold text-gray-600">{ch}</td>
+                                                {stats.monthlyStats.map(m => {
+                                                    const actual = m.counts.channels ? (m.counts.channels[ch] || 0) : 0;
+                                                    const goalRaw = m.goals?.[ch];
+                                                    const achievement = goalRaw ? Math.round((actual / Number(goalRaw)) * 100) : null;
+
+                                                    return (
+                                                        <td key={`${ch}-${m.month}`} className="py-4 px-4 text-center">
+                                                            <div className="text-sm font-black text-gray-900">{actual}</div>
+                                                            {goalRaw ? (
+                                                                <div className="text-[10px] font-bold mt-1 flex flex-col items-center gap-0.5">
+                                                                    <span className="text-gray-400">目標: {goalRaw}</span>
+                                                                    <span className={achievement && achievement >= 100 ? "text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full" : "text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-full"}>
+                                                                        達成: {achievement}%
+                                                                    </span>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="text-[10px] font-bold text-gray-300 mt-1">-</div>
+                                                            )}
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        ))}
+                                    </>
+                                )}
                             </tbody>
                         </table>
                     </div>
