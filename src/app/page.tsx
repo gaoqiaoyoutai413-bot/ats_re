@@ -793,7 +793,7 @@ export default function DashboardPage() {
             (a.name || '').toLowerCase().includes(q) ||
             (a.email || '').toLowerCase().includes(q) ||
             (a.status || '').toLowerCase().includes(q) ||
-            (a.location || '').toLowerCase().includes(q) ||
+            (a.region || '').toLowerCase().includes(q) ||
             (a.recruiting_channel || '').toLowerCase().includes(q) ||
             (a.assignee_email || '').toLowerCase().includes(q) ||
             (a.interview_date || '').toLowerCase().includes(q) ||
