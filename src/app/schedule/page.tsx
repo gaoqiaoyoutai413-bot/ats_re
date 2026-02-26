@@ -345,7 +345,7 @@ function SchedulePage() {
                                                 allowFullScreen
                                             ></iframe>
                                         </div>
-                                        <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">事業・ビジョンについて</p>
+                                        <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">DEATHDOL NOTE & 地雷ちゃん</p>
                                     </div>
 
                                     {/* Video 2 */}
@@ -363,7 +363,7 @@ function SchedulePage() {
                                                 allowFullScreen
                                             ></iframe>
                                         </div>
-                                        <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">社員インタビュー</p>
+                                        <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">ぷす先生</p>
                                     </div>
 
                                     {/* Video 3 */}
@@ -381,7 +381,7 @@ function SchedulePage() {
                                                 allowFullScreen
                                             ></iframe>
                                         </div>
-                                        <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">オフィスツアー</p>
+                                        <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">戸塚ヨットスクール</p>
                                     </div>
                                 </div>
                             </div>
