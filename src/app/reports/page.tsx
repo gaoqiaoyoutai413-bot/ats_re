@@ -252,7 +252,9 @@ export default function ReportsPage() {
 
             const channels: Record<string, number> = {};
             list.forEach(a => {
-                const c = a.recruiting_channel || '未設定';
+                let c = a.recruiting_channel || '未設定';
+                if (c === 'Wantedly(スカウト)') c = 'Wantedly';
+                if (c === 'インフラ(スカウト)') c = 'インフラ';
                 channels[c] = (channels[c] || 0) + 1;
             });
 
@@ -295,7 +297,9 @@ export default function ReportsPage() {
         // 媒体別
         const channels: Record<string, number> = {};
         filteredApplicants.forEach(a => {
-            const c = a.recruiting_channel || '未設定';
+            let c = a.recruiting_channel || '未設定';
+            if (c === 'Wantedly(スカウト)') c = 'Wantedly';
+            if (c === 'インフラ(スカウト)') c = 'インフラ';
             channels[c] = (channels[c] || 0) + 1;
         });
         const channelData = Object.entries(channels).map(([name, value]) => ({ name, value }))
@@ -304,7 +308,10 @@ export default function ReportsPage() {
         const dynamicChannels = new Set<string>();
         filteredApplicants.forEach(a => {
             if (a.recruiting_channel && a.recruiting_channel !== '未設定') {
-                dynamicChannels.add(a.recruiting_channel);
+                let c = a.recruiting_channel;
+                if (c === 'Wantedly(スカウト)') c = 'Wantedly';
+                if (c === 'インフラ(スカウト)') c = 'インフラ';
+                dynamicChannels.add(c);
             }
         });
         Object.values(kpiGoals).forEach((mGoals: any) => {
