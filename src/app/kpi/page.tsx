@@ -60,7 +60,11 @@ export default function KpiGoalsPage() {
                         }
                     });
                 });
-                const allChannels = Array.from(dynamicChannels);
+                let hidden: string[] = [];
+                if (typeof window !== 'undefined') {
+                    try { hidden = JSON.parse(localStorage.getItem('kpiHiddenChannels') || '[]'); } catch (e) { }
+                }
+                const allChannels = Array.from(dynamicChannels).filter(c => !hidden.includes(c as string)) as string[];
                 setChannelKeys(allChannels);
 
                 // 選択中月のデータをセット
@@ -126,6 +130,14 @@ export default function KpiGoalsPage() {
         setChannelKeys(prev => [...prev, key]);
         setCurrentGoals(prev => ({ ...prev, [key]: '' }));
         setNewChannel('');
+
+        if (typeof window !== 'undefined') {
+            try {
+                const hidden = JSON.parse(localStorage.getItem('kpiHiddenChannels') || '[]');
+                const newHidden = hidden.filter((h: string) => h !== key);
+                localStorage.setItem('kpiHiddenChannels', JSON.stringify(newHidden));
+            } catch (e) { }
+        }
     };
 
     const removeChannel = (key: string) => {
@@ -136,6 +148,16 @@ export default function KpiGoalsPage() {
             delete next[key];
             return next;
         });
+
+        if (typeof window !== 'undefined') {
+            try {
+                const hidden = JSON.parse(localStorage.getItem('kpiHiddenChannels') || '[]');
+                if (!hidden.includes(key)) {
+                    hidden.push(key);
+                    localStorage.setItem('kpiHiddenChannels', JSON.stringify(hidden));
+                }
+            } catch (e) { }
+        }
     };
 
     const handleChange = (key: string, value: string) => {
