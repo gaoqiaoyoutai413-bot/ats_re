@@ -1202,6 +1202,7 @@ function generateEmailAddress(firstNameRomaji, lastNameRomaji) {
   var domain = getProperty('GOOGLE_DOMAIN');
   if(!domain) throw new Error("GOOGLE_DOMAIN is not set in Script Properties");
   var firstInitial = normalizeRomaji(firstNameRomaji).charAt(0);
+  var firstNameFunc = normalizeRomaji(firstNameRomaji);
   var lastName = normalizeRomaji(lastNameRomaji);
 
   var baseUsername = firstInitial + '.' + lastName;
@@ -1209,15 +1210,14 @@ function generateEmailAddress(firstNameRomaji, lastNameRomaji) {
 
   if (!isEmailTaken(email)) return email;
 
-  var counter = 2;
-  while (counter <= 99) {
-    email = baseUsername + counter + '@' + domain;
-    if (!isEmailTaken(email)) {
-      return email;
-    }
-    counter++;
-  }
-  throw new Error('メールアドレス生成失敗（重複過多）: ' + baseUsername);
+  // 被った場合はイニシャルではなくフルネーム（ドット接続）で作成
+  var fullNameUsername = firstNameFunc + '.' + lastName;
+  var fullNameEmail = fullNameUsername + '@' + domain;
+
+  if (!isEmailTaken(fullNameEmail)) return fullNameEmail;
+
+  // それでも被る場合はエラー（通常はあり得ない想定）
+  throw new Error('メールアドレス生成失敗（フルネームでも重複）: ' + fullNameUsername);
 }
 
 function isEmailTaken(email) {
