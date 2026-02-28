@@ -145,7 +145,7 @@ function KpiCard({ icon, label, value, badge, color }: { icon: React.ReactNode; 
 }
 
 // ─── 応募者ドロワー ───────────────────────────────────────
-function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applicant; onClose: () => void; onUpdated: () => void }) {
+function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { applicant: Applicant; allApplicants: Applicant[]; onClose: () => void; onUpdated: () => void }) {
     const [saving, setSaving] = useState(false);
     const [onboarding, setOnboarding] = useState(false);
     const [status, setStatus] = useState(applicant.status);
@@ -171,6 +171,23 @@ function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applica
             prev.includes(attr) ? prev.filter(a => a !== attr) : [...prev, attr]
         );
     };
+
+    const finalInterviewerStats = useMemo(() => {
+        const counts: Record<string, number> = {};
+        const now = new Date();
+        const oneMonthAgo = new Date();
+        oneMonthAgo.setMonth(now.getMonth() - 1);
+        allApplicants.forEach(a => {
+            if (a.final_assignee_email && a.final_interview_date) {
+                const date = new Date(a.final_interview_date);
+                if (!isNaN(date.getTime()) && date >= oneMonthAgo && date <= now) {
+                    const email = a.final_assignee_email;
+                    counts[email] = (counts[email] || 0) + 1;
+                }
+            }
+        });
+        return counts;
+    }, [allApplicants]);
 
     return (
         <div className="fixed inset-0 z-50 flex" onClick={onClose}>
@@ -312,7 +329,12 @@ function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applica
                                     return (
                                         <div key={label} className="bg-rose-50 border border-rose-100 rounded-xl p-3">
                                             <div className="flex items-center justify-between">
-                                                <p className="text-[10px] font-bold text-rose-600">{label}: {email.split('@')[0]}</p>
+                                                <div className="flex flex-col">
+                                                    <p className="text-[10px] font-bold text-rose-600">{label}: {email.split('@')[0]}</p>
+                                                    <p className="text-[8px] text-rose-400 font-bold tracking-wide mt-0.5 opacity-80">
+                                                        過去1ヶ月の面接回数: {finalInterviewerStats[email] || 0}回
+                                                    </p>
+                                                </div>
                                                 <button
                                                     onClick={() => {
                                                         navigator.clipboard.writeText(link);
@@ -1012,6 +1034,7 @@ export default function DashboardPage() {
                 {selected && (
                     <ApplicantDrawer
                         applicant={selected}
+                        allApplicants={applicants}
                         onClose={() => setSelected(null)}
                         onUpdated={() => {
                             setSelected(null);
