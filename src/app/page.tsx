@@ -296,7 +296,16 @@ function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applica
                                     { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
                                     { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
                                     { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
-                                ].map(({ label, email }) => {
+                                ].filter(({ label }) => {
+                                    const regionStr = applicant.region || '';
+                                    const isTargetRegion = regionStr.includes('北海道') || regionStr.includes('東北') || regionStr.includes('関東');
+
+                                    if (isTargetRegion) {
+                                        return label === '担当者A' || label === '担当者B';
+                                    } else {
+                                        return label !== '担当者A' && label !== '担当者B';
+                                    }
+                                }).map(({ label, email }) => {
                                     if (!email) return null;
                                     const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
                                     const link = `${baseUrl}/schedule/final?interviewer_email=${encodeURIComponent(email)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(applicant.name)}&email=${encodeURIComponent(applicant.email)}`;
