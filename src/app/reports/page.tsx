@@ -19,6 +19,8 @@ interface Applicant {
     recruiting_channel: string;
     assignee_email?: string;
     final_assignee_email?: string;
+    interview_date?: string;
+    final_interview_date?: string;
     created_at?: string;
 }
 
@@ -230,6 +232,36 @@ export default function ReportsPage() {
             return channelMatch && assigneeMatch;
         });
     }, [applicants, selectedChannels, selectedAssignees]);
+
+    const interviewerStats = useMemo(() => {
+        const counts: Record<string, { first: number, final: number }> = {};
+        const now = new Date();
+        const oneMonthAgo = new Date();
+        oneMonthAgo.setMonth(now.getMonth() - 1);
+
+        filteredApplicants.forEach(a => {
+            if (a.assignee_email && a.interview_date) {
+                const date = new Date(a.interview_date);
+                if (!isNaN(date.getTime()) && date >= oneMonthAgo && date <= now) {
+                    const email = a.assignee_email.split('@')[0];
+                    if (!counts[email]) counts[email] = { first: 0, final: 0 };
+                    counts[email].first++;
+                }
+            }
+            if (a.final_assignee_email && a.final_interview_date) {
+                const date = new Date(a.final_interview_date);
+                if (!isNaN(date.getTime()) && date >= oneMonthAgo && date <= now) {
+                    const email = a.final_assignee_email.split('@')[0];
+                    if (!counts[email]) counts[email] = { first: 0, final: 0 };
+                    counts[email].final++;
+                }
+            }
+        });
+
+        return Object.entries(counts)
+            .map(([email, c]) => ({ name: email, '1次面接': c.first, '最終面接': c.final, total: c.first + c.final }))
+            .sort((a, b) => b.total - a.total);
+    }, [filteredApplicants]);
 
     const stats = useMemo(() => {
         const calculateMetrics = (list: Applicant[]) => {
@@ -467,6 +499,37 @@ export default function ReportsPage() {
                                     </PieChart>
                                 </ResponsiveContainer>
                             </div>
+                        </div>
+                    </div>
+
+                    {/* 担当者別 面接実施数（過去1ヶ月） */}
+                    <div className="bg-white rounded-[2rem] p-8 shadow-sm border border-gray-100 mb-10">
+                        <div className="flex justify-between items-center mb-8">
+                            <h2 className="text-lg font-black text-gray-800 flex items-center gap-2 uppercase tracking-tight">
+                                <Users className="w-5 h-5 text-emerald-500" /> 面接担当者別 実施数（過去1ヶ月）
+                            </h2>
+                            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full">
+                                直近30日の面接履歴
+                            </span>
+                        </div>
+                        <div className="h-[320px]">
+                            {interviewerStats.length > 0 ? (
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart data={interviewerStats}>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                                        <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 12, fontWeight: 700 }} axisLine={false} tickLine={false} />
+                                        <YAxis allowDecimals={false} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                                        <Tooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ borderRadius: '1rem', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }} />
+                                        <Legend iconType="circle" />
+                                        <Bar dataKey="1次面接" fill="#3B82F6" radius={[4, 4, 0, 0]} barSize={24} />
+                                        <Bar dataKey="最終面接" fill="#F59E0B" radius={[4, 4, 0, 0]} barSize={24} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                    <p className="text-sm font-bold text-gray-400">過去1ヶ月の面接実施データがありません</p>
+                                </div>
+                            )}
                         </div>
                     </div>
 
