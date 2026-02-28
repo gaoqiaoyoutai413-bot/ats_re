@@ -469,11 +469,30 @@ function getFreeBusySlots(emails, timeMin, timeMax) {
       results[email] = [{ start: timeMin, end: timeMax }];
     }
   });
+  const stats = {};
+  emails.forEach(e => stats[e] = 0);
+  try {
+    const oneMonthAgo = new Date();
+    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+    const applicants = getApplicants();
+    applicants.forEach(a => {
+      // 1次面接担当者のみの回数をカウント
+      if (a.assignee_email && stats[a.assignee_email] !== undefined && a.interview_date) {
+        const d = new Date(a.interview_date);
+        if (!isNaN(d.getTime()) && d >= oneMonthAgo) {
+          stats[a.assignee_email]++;
+        }
+      }
+    });
+  } catch (e) {
+    Logger.log('[getFreeBusySlots] 過去の面接回数取得失敗: ' + e);
+  }
 
   Logger.log('[getFreeBusySlots] 完了: ' + JSON.stringify(results));
   return {
     interviewers: emails,
-    busySlots: results
+    busySlots: results,
+    stats: stats
   };
 }
 

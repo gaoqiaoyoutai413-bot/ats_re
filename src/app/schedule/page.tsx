@@ -88,6 +88,7 @@ function SchedulePage() {
     const [weekOffset, setWeekOffset] = useState(0);
     const [interviewers] = useState<string[]>(interviewersFromEnv); // .envから固定
     const [busyByInterviewer, setBusyByInterviewer] = useState<Record<string, BusySlot[]>>({});
+    const [interviewerStats, setInterviewerStats] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(false);
 
     // 選択中の「時間のみ」（面接官未確定）
@@ -138,6 +139,9 @@ function SchedulePage() {
             if (data.busySlots) {
                 setBusyByInterviewer(data.busySlots);
             }
+            if (data.stats) {
+                setInterviewerStats(data.stats);
+            }
         } catch (e) {
             console.error('FreeBusy取得失敗', e);
         } finally {
@@ -165,13 +169,26 @@ function SchedulePage() {
         if (isPastSlot(new Date(iso).getTime())) return;
         // 誰か一人でも空いているか確認
         const avail = availabilityForSelected(iso);
-        const anyAvailable = Object.values(avail).some(v => v);
-        if (!anyAvailable) return; // 全員埋まっている場合は無視
+        const availableEmails = Object.entries(avail).filter(([_, v]) => v).map(([k]) => k);
+        if (availableEmails.length === 0) return; // 全員埋まっている場合は無視
+
+        // 過去1ヶ月の面接回数が最も少ない担当者を自動選出
+        let selectedEmail = availableEmails[0];
+        let minCount = Infinity;
+
+        availableEmails.forEach(email => {
+            const count = interviewerStats[email] || 0;
+            if (count < minCount) {
+                minCount = count;
+                selectedEmail = email;
+            }
+        });
+
         setSelectedHourIso(iso);
-        setSelectedSlot(null); // 面接官選択をリセット
+        setSelectedSlot({ iso, email: selectedEmail }); // 自動で担当者を割り当て
     };
 
-    // 面接官選択
+    // 面接官選択 (手動変更用)
     const handleSelectInterviewer = (email: string) => {
         if (!selectedHourIso) return;
         setSelectedSlot({ iso: selectedHourIso, email });
