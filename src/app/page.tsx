@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     LayoutGrid, List, Plus, Search, Filter, X, Star, AlertCircle,
     Calendar, Mail, Video, ChevronRight, Clock, Save, MoreHorizontal,
-    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target
+    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu
 } from 'lucide-react';
 
 // ─── 型定義 ───────────────────────────────────────────────
@@ -190,10 +190,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
     }, [allApplicants]);
 
     return (
-        <div className="fixed inset-0 z-50 flex" onClick={onClose}>
-            <div className="flex-1 bg-black/40 backdrop-blur-[2px]" />
+        <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
+            <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
             <div
-                className="w-[520px] bg-white h-full shadow-2xl flex flex-col"
+                className="w-full md:w-[520px] bg-white h-full shadow-2xl flex flex-col relative z-10 max-w-full"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* ヘッダー */}
@@ -752,6 +752,7 @@ export default function DashboardPage() {
     const [selected, setSelected] = useState<Applicant | null>(null);
     const [query, setQuery] = useState('');
     const [currentPhase, setCurrentPhase] = useState<PhaseType>('Phase A');
+    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
     const handleInlineStatusChange = useCallback(async (applicantId: string, newStatus: string) => {
         const applicant = applicants.find(a => a.id === applicantId);
@@ -891,13 +892,32 @@ export default function DashboardPage() {
 
 
             <div className="relative z-10">
-                {/* サイドバー */}
-                <aside className="fixed left-0 top-0 h-full w-60 bg-[#1A1C1E] flex flex-col px-5 py-8 z-20">
-                    <div className="flex items-center gap-3 mb-10 px-2">
-                        <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
-                            <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+                {/* モバイル用ヘッダー */}
+                <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
+                    <div className="flex items-center gap-2">
+                        <div className="bg-gray-900 p-1.5 rounded-lg">
+                            <img src="/logo.png" alt="VEXUM Logo" className="h-4 w-auto grayscale invert" />
                         </div>
-                        <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                        <span className="font-black text-lg tracking-tighter uppercase text-gray-900">ATS</span>
+                    </div>
+                    <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+                        {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                    </button>
+                </div>
+
+                {/* サイドバー */}
+                <div className={`fixed inset-0 bg-black/50 z-40 transition-opacity lg:hidden ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)} />
+                <aside className={`fixed left-0 top-0 h-full w-64 bg-[#1A1C1E] flex flex-col px-5 py-8 z-50 transform transition-transform duration-300 lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                    <div className="flex items-center justify-between mb-10 px-2">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
+                                <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+                            </div>
+                            <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                        </div>
+                        <button onClick={() => setIsSidebarOpen(false)} className="lg:hidden p-1 text-gray-400 hover:text-white">
+                            <X className="w-6 h-6" />
+                        </button>
                     </div>
                     <nav className="space-y-1">
                         <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">メインメニュー</p>
@@ -921,25 +941,25 @@ export default function DashboardPage() {
                 </aside>
 
                 {/* メインコンテンツ */}
-                <main className="ml-60 p-8">
+                <main className="lg:ml-64 p-4 sm:p-8">
                     {/* トップバー */}
-                    <div className="flex justify-between items-start mb-8">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
                         <div>
-                            <h1 className="text-2xl font-extrabold text-gray-900">採用管理ダッシュボード</h1>
-                            <p className="text-gray-400 text-sm mt-1">応募者のステータスと面接日程を一元管理します</p>
+                            <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">採用管理ダッシュボード</h1>
+                            <p className="text-gray-400 text-xs sm:text-sm mt-1">応募者のステータスと面接日程を一元管理します</p>
                         </div>
-                        <div className="flex gap-3">
-                            <button className="flex items-center gap-2 bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors shadow-sm">
+                        <div className="flex gap-3 w-full md:w-auto">
+                            <button className="flex-1 md:flex-none justify-center items-center gap-2 bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors shadow-sm hidden sm:flex">
                                 <Filter className="w-4 h-4" /> フィルター
                             </button>
-                            <a href="/entry-30507d6d24233c2c" className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
+                            <a href="/entry-30507d6d24233c2c" className="flex-1 md:flex-none justify-center flex items-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
                                 <Plus className="w-4 h-4" /> 新規応募者登録
                             </a>
                         </div>
                     </div>
 
                     {/* KPI: フェーズ別件数 */}
-                    <div className="grid grid-cols-3 gap-5 mb-7">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-7">
                         {PHASES.map(p => {
                             const phaseStatuses = Object.keys(STATUS_CONFIG).filter(s => STATUS_CONFIG[s].phase === p);
                             const count = applicants.filter(a => phaseStatuses.includes(a.status)).length;
@@ -966,21 +986,21 @@ export default function DashboardPage() {
                     </div>
 
                     {/* ビュー・フィルタ操作 */}
-                    <div className="flex items-center justify-between mb-6">
+                    <div className="flex flex-col lg:flex-row items-center justify-between mb-6 gap-4">
                         {/* タブナビゲーション */}
-                        <div className="flex bg-gray-200/50 p-1 rounded-2xl gap-1">
+                        <div className="flex bg-gray-200/50 p-1 rounded-2xl gap-1 w-full lg:w-auto overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
                             {PHASES.map((p) => (
                                 <button
                                     key={p}
                                     onClick={() => setCurrentPhase(p)}
-                                    className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${currentPhase === p ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                                    className={`flex-shrink-0 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${currentPhase === p ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
                                 >
                                     {PHASE_LABELS[p]}
                                 </button>
                             ))}
                         </div>
 
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-col sm:flex-row items-center gap-4 w-full lg:w-auto">
                             {/* 検索 */}
                             <div className="flex items-center gap-2 bg-white border border-gray-200 px-4 py-2 rounded-xl shadow-sm focus-within:ring-2 focus-within:ring-blue-500/10 transition-all text-sm">
                                 <Search className="w-4 h-4 text-gray-400" />
