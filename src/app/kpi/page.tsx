@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { LayoutGrid, Calendar, TrendingUp, Target, Save, Briefcase, FileText, Copy, Plus, X } from 'lucide-react';
+import { LayoutGrid, Calendar, TrendingUp, Target, Save, Briefcase, FileText, Copy, Plus, X, Menu } from 'lucide-react';
 
 // 設定したい目標キー
 const FUNNEL_KEYS = [
@@ -28,6 +28,7 @@ const CHANNEL_KEYS = [
 export default function KpiGoalsPage() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
     // YYYY-MM
     const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -201,13 +202,32 @@ export default function KpiGoalsPage() {
 
     return (
         <div className="min-h-screen bg-[#F8FAFC]">
-            {/* サイドバー */}
-            <aside className="fixed left-0 top-0 h-full w-60 bg-[#1A1C1E] flex flex-col px-5 py-8 z-10">
-                <div className="flex items-center gap-3 mb-10 px-2">
-                    <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
-                        <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+            {/* モバイル用ヘッダー */}
+            <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
+                <div className="flex items-center gap-2">
+                    <div className="bg-gray-900 p-1.5 rounded-lg">
+                        <img src="/logo.png" alt="VEXUM Logo" className="h-4 w-auto grayscale invert" />
                     </div>
-                    <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                    <span className="font-black text-lg tracking-tighter uppercase text-gray-900">ATS</span>
+                </div>
+                <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+                    {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                </button>
+            </div>
+
+            {/* サイドバー */}
+            <div className={`fixed inset-0 bg-black/50 z-40 transition-opacity lg:hidden ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)} />
+            <aside className={`fixed left-0 top-0 h-full w-60 bg-[#1A1C1E] flex flex-col px-5 py-8 z-50 transform transition-transform duration-300 lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                <div className="flex items-center justify-between mb-10 px-2 lg:justify-start">
+                    <div className="flex items-center gap-3">
+                        <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
+                            <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+                        </div>
+                        <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                    </div>
+                    <button onClick={() => setIsSidebarOpen(false)} className="lg:hidden p-1 text-gray-400 hover:text-white">
+                        <X className="w-6 h-6" />
+                    </button>
                 </div>
                 <nav className="space-y-1">
                     <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">メインメニュー</p>
@@ -225,17 +245,17 @@ export default function KpiGoalsPage() {
             </aside>
 
             {/* メインコンテンツ */}
-            <main className="ml-60 p-8 w-full max-w-5xl">
-                <div className="flex justify-between items-start mb-8">
+            <main className="lg:ml-60 p-4 sm:p-8 w-full max-w-5xl">
+                <div className="flex justify-between items-start mb-6 sm:mb-8">
                     <div>
-                        <h1 className="text-3xl font-black text-gray-900 tracking-tight">月間目標設定</h1>
-                        <p className="text-gray-400 text-sm mt-1 uppercase font-bold tracking-widest">Monthly KPI Goals Configuration</p>
+                        <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">月間目標設定</h1>
+                        <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">Monthly KPI Goals Configuration</p>
                     </div>
                 </div>
 
-                <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 mb-8 max-w-4xl">
-                    <div className="flex justify-between items-center mb-8 bg-gray-50/50 p-4 rounded-2xl border border-gray-100">
-                        <div className="flex items-center gap-4">
+                <div className="bg-white rounded-3xl p-4 sm:p-8 shadow-sm border border-gray-100 mb-8 max-w-4xl">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 sm:gap-0 mb-8 bg-gray-50/50 p-4 rounded-2xl border border-gray-100">
+                        <div className="flex items-center gap-4 w-full sm:w-auto overflow-x-auto">
                             <label className="text-sm font-bold text-gray-700 whitespace-nowrap">対象月を選択:</label>
                             <input
                                 type="month"
@@ -246,7 +266,7 @@ export default function KpiGoalsPage() {
                         </div>
                         <button
                             onClick={handleCopyPrevious}
-                            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-600 font-bold rounded-xl text-sm hover:bg-gray-50 hover:text-blue-600 transition-colors shadow-sm"
+                            className="flex justify-center w-full sm:w-auto items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-600 font-bold rounded-xl text-sm hover:bg-gray-50 hover:text-blue-600 transition-colors shadow-sm"
                         >
                             <Copy className="w-4 h-4" /> 先月の目標をコピー
                         </button>
@@ -263,7 +283,7 @@ export default function KpiGoalsPage() {
                                 <h2 className="text-lg font-black text-gray-800 mb-4 flex items-center gap-2 border-b pb-2">
                                     <FileText className="w-5 h-5 text-indigo-500" /> 全体ファネル目標（月間）
                                 </h2>
-                                <div className="grid grid-cols-3 gap-6">
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
                                     {FUNNEL_KEYS.map(key => (
                                         <div key={key}>
                                             <label className="block text-xs font-bold text-gray-500 mb-1">{key}</label>
@@ -285,7 +305,7 @@ export default function KpiGoalsPage() {
                                 <h2 className="text-lg font-black text-gray-800 mb-4 flex items-center gap-2 border-b pb-2">
                                     <Briefcase className="w-5 h-5 text-emerald-500" /> 媒体別 応募数目標（月間）
                                 </h2>
-                                <div className="grid grid-cols-3 gap-6 mb-6">
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-6 mb-6">
                                     {channelKeys.map(key => (
                                         <div key={key} className="relative group">
                                             <div className="flex justify-between items-center mb-1">

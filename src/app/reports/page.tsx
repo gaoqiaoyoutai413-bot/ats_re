@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     LayoutGrid, Users, Calendar, TrendingUp, Filter, Download, ChevronLeft,
     PieChart as PieChartIcon, BarChart3, Target, ArrowUpRight, ArrowDownRight,
-    Users2, ClipboardCheck, GraduationCap, Building2, List, X
+    Users2, ClipboardCheck, GraduationCap, Building2, List, X, Menu
 } from 'lucide-react';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -123,6 +123,7 @@ export default function ReportsPage() {
     const [loading, setLoading] = useState(true);
     const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
     const [selectedAssignees, setSelectedAssignees] = useState<string[]>([]);
+    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
     const fetchData = useCallback(async () => {
         try {
@@ -369,13 +370,32 @@ export default function ReportsPage() {
 
     return (
         <div className="min-h-screen bg-[#F8FAFC]">
-            {/* サイドバー */}
-            <aside className="fixed left-0 top-0 h-full w-60 bg-[#1A1C1E] flex flex-col px-5 py-8 z-10">
-                <div className="flex items-center gap-3 mb-10 px-2">
-                    <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
-                        <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+            {/* モバイル用ヘッダー */}
+            <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
+                <div className="flex items-center gap-2">
+                    <div className="bg-gray-900 p-1.5 rounded-lg">
+                        <img src="/logo.png" alt="VEXUM Logo" className="h-4 w-auto grayscale invert" />
                     </div>
-                    <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                    <span className="font-black text-lg tracking-tighter uppercase text-gray-900">ATS</span>
+                </div>
+                <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+                    {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                </button>
+            </div>
+
+            {/* サイドバー */}
+            <div className={`fixed inset-0 bg-black/50 z-40 transition-opacity lg:hidden ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)} />
+            <aside className={`fixed left-0 top-0 h-full w-60 bg-[#1A1C1E] flex flex-col px-5 py-8 z-50 transform transition-transform duration-300 lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                <div className="flex items-center justify-between mb-10 px-2 lg:justify-start">
+                    <div className="flex items-center gap-3">
+                        <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
+                            <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+                        </div>
+                        <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
+                    </div>
+                    <button onClick={() => setIsSidebarOpen(false)} className="lg:hidden p-1 text-gray-400 hover:text-white">
+                        <X className="w-6 h-6" />
+                    </button>
                 </div>
                 <nav className="space-y-1">
                     <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">メインメニュー</p>
@@ -393,20 +413,20 @@ export default function ReportsPage() {
             </aside>
 
             {/* メインコンテンツ */}
-            <main className="ml-60 p-8">
+            <main className="lg:ml-60 p-4 sm:p-8">
                 {/* 背景ロゴ装飾 */}
 
 
                 <div className="relative z-10">
-                    <div className="flex justify-between items-start mb-8">
+                    <div className="flex justify-between items-start mb-6 sm:mb-8">
                         <div>
-                            <h1 className="text-3xl font-black text-gray-900 tracking-tight">採用レポート</h1>
-                            <p className="text-gray-400 text-sm mt-1 uppercase font-bold tracking-widest">Recruitment Performance Analytics</p>
+                            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">採用レポート</h1>
+                            <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">Recruitment Performance Analytics</p>
                         </div>
                     </div>
 
                     {/* フィルタセクション */}
-                    <div className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 mb-8 space-y-6">
+                    <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100 mb-8 space-y-4 sm:space-y-6">
                         <div className="flex items-center gap-2 mb-2">
                             <Filter className="w-4 h-4 text-blue-500" />
                             <h3 className="text-xs font-black text-gray-700 uppercase tracking-wider">レポート絞り込み</h3>
@@ -428,7 +448,7 @@ export default function ReportsPage() {
                     </div>
 
                     {/* KPI Stats */}
-                    <div className="grid grid-cols-4 gap-6 mb-10">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
                         <StatCard
                             label="総応募数"
                             value={stats.overall.all}
@@ -456,10 +476,10 @@ export default function ReportsPage() {
                         />
                     </div>
 
-                    <div className="grid grid-cols-12 gap-8 mb-10">
+                    <div className="flex flex-col xl:flex-row gap-8 mb-10">
                         {/* 採用ファネル */}
-                        <div className="col-span-7 bg-white rounded-[2rem] p-8 shadow-sm border border-gray-100">
-                            <div className="flex justify-between items-center mb-8">
+                        <div className="xl:w-7/12 bg-white rounded-[2rem] p-6 sm:p-8 shadow-sm border border-gray-100">
+                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
                                 <h2 className="text-lg font-black text-gray-800 flex items-center gap-2 uppercase tracking-tight">
                                     <Target className="w-5 h-5 text-blue-500" /> 選考ファネル
                                 </h2>

@@ -235,7 +235,7 @@ function FinalSchedulePage() {
                     </div>
 
                     {/* 右カラム：新聞 (アイボリーで独立、ヨレヨレな質感・破れエッジ) */}
-                    <div className="flex-[1.2] lg:w-[680px] relative" style={{ filter: 'drop-shadow(0px 15px 35px rgba(0,0,0,0.25)) drop-shadow(0px 4px 6px rgba(0,0,0,0.15))' }}>
+                    <div className="flex-[1.2] w-full lg:w-[680px] relative" style={{ filter: 'drop-shadow(0px 15px 35px rgba(0,0,0,0.25)) drop-shadow(0px 4px 6px rgba(0,0,0,0.15))' }}>
 
                         {/* SVG定義：紙の破れ・ヨレ感フィルター */}
                         <svg width="0" height="0" className="absolute pointer-events-none">
@@ -582,8 +582,8 @@ function FinalSchedulePage() {
 
                 {/* 確認モーダル */}
                 {step === 'confirm' && selectedIso && (
-                    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-6">
-                        <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8">
+                    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-6">
+                        <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8">
                             <div className="flex justify-between items-start mb-6">
                                 <div>
                                     <div className="inline-flex items-center gap-1.5 bg-violet-50 text-violet-600 text-xs font-bold px-3 py-1 rounded-full mb-2">

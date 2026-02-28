@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Calendar, Clock, MapPin, User, Mail, Sparkles, ChevronLeft, ChevronRight, Menu, CheckCircle2, Video, TrendingUp, LayoutGrid, Target, Filter, Star } from 'lucide-react';
+import { Calendar, Clock, MapPin, User, Mail, Sparkles, ChevronLeft, ChevronRight, Menu, CheckCircle2, Video, TrendingUp, LayoutGrid, Target, Filter, Star, X } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────
 // 型定義
@@ -54,6 +54,7 @@ export default function CalendarPage() {
     const [loading, setLoading] = useState(true);
     const [monthOffset, setMonthOffset] = useState(0); // 0=今月
     const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
     const fetchData = useCallback(async () => {
         setLoading(true);
@@ -124,11 +125,28 @@ export default function CalendarPage() {
 
 
             <div className="relative z-10">
+                {/* モバイル用ヘッダー */}
+                <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
+                    <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center text-white font-extrabold text-sm shadow-md">A</div>
+                        <span className="font-black text-lg tracking-tighter uppercase text-gray-900">ATS</span>
+                    </div>
+                    <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+                        {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                    </button>
+                </div>
+
                 {/* サイドバー */}
-                <aside className="fixed left-0 top-0 h-full w-56 bg-[#1A1C1E] flex flex-col px-4 py-7 z-20">
-                    <div className="flex items-center gap-2.5 mb-10">
-                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center text-white font-extrabold text-base shadow-lg shadow-blue-900/30">A</div>
-                        <span className="text-white font-extrabold text-lg tracking-tight"><span className="text-blue-400">A</span>TS</span>
+                <div className={`fixed inset-0 bg-black/50 z-40 transition-opacity lg:hidden ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)} />
+                <aside className={`fixed left-0 top-0 h-full w-64 bg-[#1A1C1E] flex flex-col px-5 py-8 z-50 transform transition-transform duration-300 lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                    <div className="flex items-center justify-between mb-10 px-2 lg:justify-start">
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center text-white font-extrabold text-base shadow-lg shadow-blue-900/30">A</div>
+                            <span className="text-white font-extrabold text-lg tracking-tight"><span className="text-blue-400">A</span>TS</span>
+                        </div>
+                        <button onClick={() => setIsSidebarOpen(false)} className="lg:hidden p-1 text-gray-400 hover:text-white">
+                            <X className="w-6 h-6" />
+                        </button>
                     </div>
                     <nav className="space-y-1">
                         <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">メインメニュー</p>
@@ -152,8 +170,8 @@ export default function CalendarPage() {
                 </aside>
 
                 {/* メインコンテンツ */}
-                <main className="ml-56 p-8">
-                    <div className="flex justify-between items-start mb-8">
+                <main className="lg:ml-64 p-4 sm:p-8">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 sm:mb-8 gap-4">
                         <div>
                             <h1 className="text-2xl font-extrabold text-gray-900">面接カレンダー</h1>
                             <p className="text-gray-400 text-sm mt-1">1次・最終面接の日程を月次で確認できます</p>
@@ -171,11 +189,11 @@ export default function CalendarPage() {
                         </div>
                     </div>
 
-                    <div className="flex gap-6">
+                    <div className="flex flex-col lg:flex-row gap-6">
                         {/* カレンダー本体 */}
-                        <div className="flex-1 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                        <div className="flex-1 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden w-full overflow-x-auto">
                             {/* ナビ */}
-                            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+                            <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-gray-100 min-w-[500px]">
                                 <button
                                     onClick={() => { setMonthOffset(m => m - 1); setSelectedDay(null); }}
                                     className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors"
@@ -202,7 +220,7 @@ export default function CalendarPage() {
                             </div>
 
                             {/* 曜日ヘッダー */}
-                            <div className="grid grid-cols-7 border-b border-gray-50">
+                            <div className="grid grid-cols-7 border-b border-gray-50 min-w-[500px]">
                                 {['月', '火', '水', '木', '金', '土', '日'].map((w, i) => (
                                     <div key={w} className={`py-2 text-center text-[10px] font-bold ${i >= 5 ? 'text-blue-500' : 'text-gray-400'}`}>{w}</div>
                                 ))}
@@ -210,11 +228,11 @@ export default function CalendarPage() {
 
                             {/* 日付グリッド */}
                             {loading ? (
-                                <div className="h-96 flex items-center justify-center">
+                                <div className="h-96 flex items-center justify-center min-w-[500px]">
                                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
                                 </div>
                             ) : (
-                                <div className="grid grid-cols-7">
+                                <div className="grid grid-cols-7 min-w-[500px]">
                                     {cells.map((day, idx) => {
                                         const isCurrentMonth = day.getMonth() === month;
                                         const isToday = isSameDay(day, today);
@@ -272,7 +290,7 @@ export default function CalendarPage() {
                         </div>
 
                         {/* 右サイドパネル: 選択日の詳細 */}
-                        <div className="w-72 flex-shrink-0">
+                        <div className="w-full lg:w-72 flex-shrink-0">
                             {selectedDay ? (
                                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden sticky top-8">
                                     <div className="px-5 py-4 border-b border-gray-100 bg-gray-50">
@@ -343,9 +361,9 @@ export default function CalendarPage() {
 
                     {/* 月次サマリー */}
                     {!loading && (
-                        <div className="mt-6 bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+                        <div className="mt-6 bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 overflow-x-auto">
                             <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">{month + 1}月の面接サマリー</p>
-                            <div className="flex gap-6">
+                            <div className="flex items-center justify-between sm:justify-start sm:gap-6 min-w-max">
                                 <div className="text-center">
                                     <div className="text-2xl font-extrabold text-blue-600">
                                         {allEvents.filter(e => {
