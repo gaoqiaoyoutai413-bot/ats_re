@@ -79,6 +79,8 @@ function handleAction(action, params) {
         return jsonResponse(setKpiGoals(params.monthStr, params.goals));
       case 'start_onboarding':
         return jsonResponse(startOnboarding(params.applicant_id, params.admin_email, params.admin_slack_id));
+      case 'send_rejection_email':
+        return jsonResponse(sendRejectionEmail(params.applicant_id));
       case 'debug':
         return jsonResponse(debugInfo(params.assignee_email));
       case 'debug_kpi':
@@ -1151,6 +1153,61 @@ function sendLoginInfoToPersonalEmail(personalEmail, creds, adminEmail) {
     return { success: true };
   } catch (e) {
     Logger.log('[ERROR] 個人メール通知送信失敗: ' + e.message);
+    return { success: false, error: e.message };
+  }
+}
+
+// ====================================================
+// 不合格通知メール自動送信機能
+// ====================================================
+function sendRejectionEmail(applicantId) {
+  try {
+    const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0];
+    const colIndex = {};
+    headers.forEach((h, i) => { colIndex[String(h).trim()] = i; });
+
+    let targetRow = null;
+    let targetObj = {};
+    for (let i = 1; i < data.length; i++) {
+       if (String(data[i][colIndex['id'] ?? 0]).trim() === String(applicantId).trim()) {
+           targetRow = i + 1;
+           headers.forEach((h, j) => { targetObj[h] = data[i][j]; });
+           break;
+       }
+    }
+
+    if (!targetRow) {
+      throw new Error('指定された応募者が見つかりません: ' + applicantId);
+    }
+
+    var fullNameJa = (targetObj['name'] || '').toString().trim();
+    var personalEmail = (targetObj['email'] || '').toString().trim();
+
+    if (!personalEmail) {
+      throw new Error('メールアドレスが登録されていません。');
+    }
+
+    var lastNameJa = fullNameJa.split(/[\s　]+/)[0] || fullNameJa;
+    var subject = '【VEXUM】選考結果のご連絡';
+    
+    var body = lastNameJa + '様\n\n' +
+      '先日は貴重なお時間をいただき、誠にありがとうございました。\n\n' +
+      '慎重に選考を重ねてまいりました結果、誠に残念ながら、今回はご希望に添いかねる結果となりました。\n' +
+      '限られた採用枠の中で、弊社の現在の事業フェーズや求める要件を総合的に判断した結果、このような結論に至りました。\n' +
+      'せっかくのご期待にお応えできず、深くお詫び申し上げます。\n\n' +
+      '末筆ながら、' + lastNameJa + '様の今後のより一層のご活躍を心よりお祈り申し上げます。\n\n' +
+      '--------------------------------------------------\n' +
+      '株式会社VEXUM\n' +
+      '採用担当\n' +
+      '--------------------------------------------------';
+
+    GmailApp.sendEmail(personalEmail, subject, body);
+    Logger.log('[INFO] 不合格通知メール送信成功: ' + personalEmail);
+    return { success: true };
+  } catch (e) {
+    Logger.log('[ERROR] 不合格通知メール送信失敗: ' + e.message);
     return { success: false, error: e.message };
   }
 }

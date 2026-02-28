@@ -339,11 +339,18 @@ function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applica
                         disabled={saving}
                         onClick={async () => {
                             let shouldOnboard = false;
+                            let shouldReject = false;
+
                             if (status === '社員情報登録中' && applicant.status !== '社員情報登録中') {
                                 if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
                                     return;
                                 }
                                 shouldOnboard = true;
+                            } else if ((status === '1次不合格' || status === '最終不合格') && applicant.status !== status) {
+                                if (!confirm(`${applicant.name} さんのステータスを「${status}」に変更します。\n候補者へ不合格お見送りメールが自動送信されますが、よろしいですか？`)) {
+                                    return;
+                                }
+                                shouldReject = true;
                             }
 
                             setSaving(true);
@@ -390,6 +397,22 @@ function ApplicantDrawer({ applicant, onClose, onUpdated }: { applicant: Applica
                                         alert('オンボーディング処理に失敗しました: \n' + obResult.error);
                                     } else {
                                         alert('オンボーディングが完了し、招待メールが送信されました！');
+                                    }
+                                } else if (shouldReject) {
+                                    alert('不合格通知メールを送信しています...');
+                                    const rejRes = await fetch('/api/gas', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                            action: 'send_rejection_email',
+                                            applicant_id: applicant.id
+                                        }),
+                                    });
+                                    const rejResult = await rejRes.json();
+                                    if (rejResult.error) {
+                                        alert('不合格通知メールの送信中にエラーが発生しました: \n' + rejResult.error);
+                                    } else {
+                                        alert('不合格通知メールを送信しました。');
                                     }
                                 }
                                 onUpdated();
@@ -704,11 +727,18 @@ export default function DashboardPage() {
         if (!applicant) return;
 
         let shouldOnboard = false;
+        let shouldReject = false;
+
         if (newStatus === '社員情報登録中' && applicant.status !== '社員情報登録中') {
             if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
                 return; // キャンセルされたら何もしない
             }
             shouldOnboard = true;
+        } else if ((newStatus === '1次不合格' || newStatus === '最終不合格') && applicant.status !== newStatus) {
+            if (!confirm(`${applicant.name} さんのステータスを「${newStatus}」に変更します。\n候補者へ不合格お見送りメールが自動送信されますが、よろしいですか？`)) {
+                return;
+            }
+            shouldReject = true;
         }
 
         // 楽観的更新（先にUIを変える）
@@ -742,6 +772,22 @@ export default function DashboardPage() {
                     alert('オンボーディング処理に失敗しました: \n' + obResult.error);
                 } else {
                     alert('オンボーディングが完了し、招待メールが送信されました！');
+                }
+            } else if (shouldReject) {
+                alert('不合格通知メールを送信しています...');
+                const rejRes = await fetch('/api/gas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'send_rejection_email',
+                        applicant_id: applicantId
+                    }),
+                });
+                const rejResult = await rejRes.json();
+                if (rejResult.error) {
+                    alert('不合格通知メールの送信中にエラーが発生しました: \n' + rejResult.error);
+                } else {
+                    alert('不合格通知メールを送信しました。');
                 }
             }
         } catch (e) {
