@@ -618,93 +618,8 @@ function SchedulePage() {
 
                     {/* ─ 右: サイドパネル ─ */}
                     <div className="w-64 flex-shrink-0 space-y-4">
-                        {/* 担当者リスト */}
-                        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
-                                <p className="text-xs font-bold text-gray-600 flex items-center gap-1.5">
-                                    <User className="w-3.5 h-3.5" /> 担当者リスト
-                                </p>
-                                {!selectedHourIso && (
-                                    <p className="text-[10px] text-gray-400 mt-0.5">← 時間帯を選ぶと空きが表示されます</p>
-                                )}
-                            </div>
-
-                            <div className="p-3 space-y-2">
-                                {interviewers.length === 0 && loading && (
-                                    Array.from({ length: 3 }, (_, i) => (
-                                        <div key={i} className="h-12 bg-gray-50 rounded-xl animate-pulse" />
-                                    ))
-                                )}
-                                {interviewers.map((email, idx) => {
-                                    const isAvailable = selectedAvailability ? selectedAvailability[email] : null;
-                                    const isChosen = selectedSlot?.email === email && selectedSlot?.iso === selectedHourIso;
-                                    const avatarColors = [
-                                        'from-blue-500 to-cyan-400',
-                                        'from-violet-500 to-purple-400',
-                                        'from-emerald-500 to-teal-400',
-                                    ];
-                                    return (
-                                        <div key={email}>
-                                            <div className={`rounded-xl p-3 border transition-all ${isChosen
-                                                ? 'border-blue-500 bg-blue-50 shadow-sm shadow-blue-100'
-                                                : isAvailable === true
-                                                    ? 'border-green-200 bg-green-50'
-                                                    : isAvailable === false
-                                                        ? 'border-gray-100 bg-gray-50 opacity-60'
-                                                        : 'border-gray-100 bg-white'
-                                                }`}>
-                                                <div className="flex items-center gap-2 mb-2">
-                                                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0 bg-gradient-to-br ${avatarColors[idx % 3]}`}>
-                                                        {email.split('@')[0].substring(0, 2).toUpperCase()}
-                                                    </div>
-                                                    <div className="flex-1 min-w-0">
-                                                        <p className="text-[10px] text-gray-400">担当者 {idx + 1}</p>
-                                                        <p className="text-xs font-semibold text-gray-800 truncate">{email.split('@')[0]}</p>
-                                                    </div>
-                                                    {/* 対応可否バッジ */}
-                                                    {isAvailable === true && (
-                                                        <span className="flex-shrink-0 flex items-center gap-0.5 text-[9px] font-bold text-green-600 bg-green-100 px-1.5 py-0.5 rounded-full">
-                                                            <Check className="w-2.5 h-2.5" /> 対応可
-                                                        </span>
-                                                    )}
-                                                    {isAvailable === false && (
-                                                        <span className="flex-shrink-0 flex items-center gap-0.5 text-[9px] font-bold text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">
-                                                            <Ban className="w-2.5 h-2.5" /> 予定あり
-                                                        </span>
-                                                    )}
-                                                </div>
-
-                                                {/* 対応可の場合は「この人で予約」ボタン */}
-                                                {isAvailable === true && !isChosen && (
-                                                    <button
-                                                        onClick={() => handleSelectInterviewer(email)}
-                                                        className="w-full py-1.5 text-[10px] font-bold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-                                                    >
-                                                        この人で予約する
-                                                    </button>
-                                                )}
-                                                {isChosen && (
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="text-[10px] font-bold text-blue-600 flex items-center gap-1">
-                                                            <CheckCircle2 className="w-3 h-3" /> 選択中
-                                                        </span>
-                                                        <button
-                                                            onClick={() => setSelectedSlot(null)}
-                                                            className="text-[10px] text-gray-400 hover:text-gray-600"
-                                                        >
-                                                            変更
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
                         {/* 予約確定パネル */}
-                        {selectedSlot && (
+                        {selectedSlot ? (
                             <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-4">
                                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">予約内容</p>
                                 <div className="space-y-2 mb-4">
@@ -719,7 +634,12 @@ function SchedulePage() {
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <User className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-                                        <p className="text-xs font-semibold text-gray-900 truncate">{selectedSlot.email}</p>
+                                        <p className="text-xs font-semibold text-gray-900 truncate">
+                                            {selectedSlot.email.split('@')[0]}
+                                        </p>
+                                        <span className="text-[8px] bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded-md font-bold ml-1">
+                                            担当
+                                        </span>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <Video className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
@@ -732,6 +652,11 @@ function SchedulePage() {
                                 >
                                     予約を確定する →
                                 </button>
+                            </div>
+                        ) : (
+                            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 text-center">
+                                <p className="text-xs font-bold text-gray-600 mb-1">カレンダーから</p>
+                                <p className="text-[10px] text-gray-400">希望日時を選択してください</p>
                             </div>
                         )}
                     </div>
