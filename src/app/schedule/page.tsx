@@ -499,7 +499,7 @@ function SchedulePage() {
                     </p>
                 </div>
 
-                <div className="max-w-6xl mx-auto px-4 py-6 flex gap-5">
+                <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col lg:flex-row gap-5">
 
                     {/* ─ 左: カレンダー ─ */}
                     <div className="flex-1 min-w-0">
@@ -617,7 +617,7 @@ function SchedulePage() {
                     </div>
 
                     {/* ─ 右: サイドパネル ─ */}
-                    <div className="w-64 flex-shrink-0 space-y-4">
+                    <div className="w-full lg:w-64 flex-shrink-0 space-y-4">
                         {/* 予約確定パネル */}
                         {selectedSlot ? (
                             <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-4">
