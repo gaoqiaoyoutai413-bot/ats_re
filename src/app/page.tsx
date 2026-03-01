@@ -34,6 +34,7 @@ interface Applicant {
     recruiting_channel: string;
     university?: string;
     graduate_year?: string;
+    grade?: string;
     created_at: string;
 }
 
@@ -157,6 +158,7 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
     const [intelligenceAi, setIntelligenceAi] = useState(applicant.intelligence_ai || '');
     const [vexumFit, setVexumFit] = useState(applicant.vexum_fit || '');
     const [notes, setNotes] = useState(applicant.notes || '');
+    const [grade, setGrade] = useState(applicant.grade || '');
 
     // 編集モード
     const [isEditMode, setIsEditMode] = useState(false);
@@ -311,6 +313,8 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
 
                         <div className="space-y-4">
                             {[
+                                { id: 'grade', label: '学年', value: grade, setter: setGrade, isInput: true, placeholder: "例: 大学3年" },
+                                { id: 'graduate_year', label: '卒業年', value: editGraduateYear, setter: setEditGraduateYear, isInput: true, placeholder: "例: 2026年" },
                                 { id: 'motivation', label: '原動力の強さと方向性（軸・主体性）', value: motivation, setter: setMotivation },
                                 { id: 'grit', label: 'グリット力', value: grit, setter: setGrit },
                                 { id: 'client', label: 'クライアントワーク適性', value: clientAptitude, setter: setClientAptitude },
@@ -322,12 +326,22 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                         <div className="w-1 h-1 bg-blue-400 rounded-full"></div>
                                         {item.label}
                                     </label>
-                                    <textarea
-                                        value={item.value}
-                                        onChange={(e) => item.setter(e.target.value)}
-                                        placeholder="詳細を入力..."
-                                        className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm min-h-[80px] focus:outline-none focus:ring-2 focus:ring-blue-500/10 focus:bg-white transition-all text-gray-700 placeholder-gray-300"
-                                    />
+                                    {item.isInput ? (
+                                        <input
+                                            type="text"
+                                            value={item.value}
+                                            onChange={(e) => item.setter(e.target.value)}
+                                            placeholder={item.placeholder || "入力..."}
+                                            className="w-full p-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/10 focus:bg-white transition-all text-gray-700 placeholder-gray-300"
+                                        />
+                                    ) : (
+                                        <textarea
+                                            value={item.value}
+                                            onChange={(e) => item.setter(e.target.value)}
+                                            placeholder="詳細を入力..."
+                                            className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm min-h-[80px] focus:outline-none focus:ring-2 focus:ring-blue-500/10 focus:bg-white transition-all text-gray-700 placeholder-gray-300"
+                                        />
+                                    )}
                                 </div>
                             ))}
                         </div>
@@ -457,7 +471,8 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                             region: editRegion,
                                             recruiting_channel: editChannel,
                                             university: editUniversity,
-                                            graduate_year: editGraduateYear
+                                            graduate_year: editGraduateYear,
+                                            grade: grade
                                         }
                                     }),
                                 });

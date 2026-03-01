@@ -356,6 +356,7 @@ function updateApplicant(applicantId, data) {
         'phone':            data.phone,
         'university':       data.university,
         'graduate_year':    data.graduate_year,
+        'grade':            data.grade,
         'recruiting_channel': data.recruiting_channel,
       };
 
@@ -794,6 +795,7 @@ function setup() {
   const requiredHeaders = [
     'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel', 'status', 'assignee_email', 'interview_date', 'meet_url', 'event_id',
     'motivation', 'grit', 'client_aptitude', 'intelligence_ai', 'vexum_fit', 'attributes', 'notes',
+    'university', 'graduate_year', 'grade',
     'final_assignee_email', 'final_interview_date', 'final_meet_url', 'final_event_id'
   ];
 
