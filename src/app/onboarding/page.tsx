@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Head from 'next/head';
+import MovingBackground from '@/components/MovingBackground';
 
 export default function OnboardingPortal() {
     const [isSetupMode, setIsSetupMode] = useState(false);
@@ -60,6 +61,9 @@ export default function OnboardingPortal() {
 
     return (
         <div className="min-h-screen bg-pink-50 text-slate-800 font-sans relative overflow-x-hidden selection:bg-pink-300/50">
+            {/* Moving Logo Background */}
+            <MovingBackground opacity={0.03} />
+
             {/* Stream Background */}
             <div className="stream-bg" />
 
@@ -125,7 +129,6 @@ export default function OnboardingPortal() {
 
                 {/* Hero */}
                 <div className="text-center mb-14 animate-[fadeInUp_0.8s_ease]">
-                    <div className="text-[56px] mb-5 inline-block animate-[bounce-in_1s_ease_0.3s_both]">🌸</div>
                     <h1 className="text-3xl md:text-[42px] font-extrabold leading-tight mb-4 text-transparent bg-clip-text bg-gradient-to-br from-pink-500 via-rose-400 to-orange-400 drop-shadow-sm">
                         オンボーディングポータル
                     </h1>
