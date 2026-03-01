@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     LayoutGrid, List, Plus, Search, Filter, X, Star, AlertCircle,
     Calendar, Mail, Video, ChevronRight, Clock, Save, MoreHorizontal,
-    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu
+    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu, Edit, Edit3
 } from 'lucide-react';
 
 // ─── 型定義 ───────────────────────────────────────────────
@@ -32,6 +32,8 @@ interface Applicant {
     final_meet_url: string;
     final_event_id: string;
     recruiting_channel: string;
+    university?: string;
+    graduate_year?: string;
     created_at: string;
 }
 
@@ -156,6 +158,16 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
     const [vexumFit, setVexumFit] = useState(applicant.vexum_fit || '');
     const [notes, setNotes] = useState(applicant.notes || '');
 
+    // 編集モード
+    const [isEditMode, setIsEditMode] = useState(false);
+    const [editName, setEditName] = useState(applicant.name || '');
+    const [editEmail, setEditEmail] = useState(applicant.email || '');
+    const [editPhone, setEditPhone] = useState(applicant.phone || '');
+    const [editRegion, setEditRegion] = useState(applicant.region || '');
+    const [editChannel, setEditChannel] = useState(applicant.recruiting_channel || '');
+    const [editUniversity, setEditUniversity] = useState(applicant.university || '');
+    const [editGraduateYear, setEditGraduateYear] = useState(applicant.graduate_year || '');
+
     // 属性のパース
     const initialAttributes = useMemo(() => {
         try {
@@ -204,9 +216,14 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                             応募者詳細
                         </h2>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-gray-200 rounded-xl transition-colors">
-                        <X className="w-5 h-5 text-gray-400" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button onClick={() => setIsEditMode(!isEditMode)} className={`p-2 rounded-xl transition-colors ${isEditMode ? 'bg-blue-100 text-blue-600' : 'hover:bg-gray-200 text-gray-500'}`}>
+                            <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button onClick={onClose} className="p-2 hover:bg-gray-200 rounded-xl transition-colors">
+                            <X className="w-5 h-5 text-gray-400" />
+                        </button>
+                    </div>
                 </div>
 
                 {/* ボディ */}
@@ -220,10 +237,35 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                     {applicant.name.charAt(0)}
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <p className="text-lg font-bold text-gray-900 truncate">{applicant.name}</p>
-                                    <p className="text-xs text-gray-400 flex items-center gap-1.5 mt-0.5 font-medium"><Mail className="w-3.5 h-3.5" />{applicant.email}</p>
+                                    {isEditMode ? (
+                                        <div className="space-y-2">
+                                            <input type="text" value={editName} onChange={e => setEditName(e.target.value)} className="w-full p-1.5 text-sm font-bold border rounded bg-gray-50" placeholder="氏名" />
+                                            <input type="email" value={editEmail} onChange={e => setEditEmail(e.target.value)} className="w-full p-1.5 text-xs border rounded bg-gray-50" placeholder="メール" />
+                                            <input type="tel" value={editPhone} onChange={e => setEditPhone(e.target.value)} className="w-full p-1.5 text-xs border rounded bg-gray-50" placeholder="電話" />
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <p className="text-lg font-bold text-gray-900 truncate">{applicant.name}</p>
+                                            <p className="text-xs text-gray-400 flex items-center gap-1.5 mt-0.5 font-medium"><Mail className="w-3.5 h-3.5" />{applicant.email}</p>
+                                            {applicant.phone && <p className="text-[10px] text-gray-400 mt-1">📞 {applicant.phone}</p>}
+                                        </>
+                                    )}
                                 </div>
                             </div>
+
+                            {isEditMode && (
+                                <div className="grid grid-cols-2 gap-3 pb-2">
+                                    <div className="space-y-1">
+                                        <p className="text-[9px] font-bold text-gray-400">大学</p>
+                                        <input type="text" value={editUniversity} onChange={e => setEditUniversity(e.target.value)} className="w-full p-1.5 text-xs border rounded bg-gray-50" />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="text-[9px] font-bold text-gray-400">卒業年度</p>
+                                        <input type="text" value={editGraduateYear} onChange={e => setEditGraduateYear(e.target.value)} className="w-full p-1.5 text-xs border rounded bg-gray-50" />
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="grid grid-cols-3 gap-3">
                                 <div className="bg-gray-50/80 p-3 rounded-xl text-center">
                                     <p className="text-[9px] font-bold text-gray-400 mb-1">応募日</p>
@@ -231,11 +273,19 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                 </div>
                                 <div className="bg-gray-50/80 p-3 rounded-xl text-center">
                                     <p className="text-[9px] font-bold text-gray-400 mb-1">地域</p>
-                                    <p className="text-xs font-bold text-gray-700">{shortRegion(applicant.region) || '未設定'}</p>
+                                    {isEditMode ? (
+                                        <input type="text" value={editRegion} onChange={e => setEditRegion(e.target.value)} className="w-full p-1 text-[10px] border rounded bg-white text-center" />
+                                    ) : (
+                                        <p className="text-xs font-bold text-gray-700">{shortRegion(applicant.region) || '未設定'}</p>
+                                    )}
                                 </div>
                                 <div className="bg-gray-50/80 p-3 rounded-xl text-center">
                                     <p className="text-[9px] font-bold text-gray-400 mb-1">採用媒体</p>
-                                    <p className="text-xs font-bold text-gray-700">{applicant.recruiting_channel || '未設定'}</p>
+                                    {isEditMode ? (
+                                        <input type="text" value={editChannel} onChange={e => setEditChannel(e.target.value)} className="w-full p-1 text-[10px] border rounded bg-white text-center" />
+                                    ) : (
+                                        <p className="text-xs font-bold text-gray-700">{applicant.recruiting_channel || '未設定'}</p>
+                                    )}
                                 </div>
                             </div>
                             <div className="bg-gray-50/80 p-3 rounded-xl col-span-2">
@@ -400,7 +450,14 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                             intelligence_ai: intelligenceAi,
                                             vexum_fit: vexumFit,
                                             attributes: selectedAttributes,
-                                            notes
+                                            notes,
+                                            name: editName,
+                                            email: editEmail,
+                                            phone: editPhone,
+                                            region: editRegion,
+                                            recruiting_channel: editChannel,
+                                            university: editUniversity,
+                                            graduate_year: editGraduateYear
                                         }
                                     }),
                                 });

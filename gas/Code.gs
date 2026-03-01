@@ -351,6 +351,12 @@ function updateApplicant(applicantId, data) {
         'vexum_fit':        data.vexum_fit,
         'attributes':       Array.isArray(data.attributes) ? JSON.stringify(data.attributes) : (data.attributes || ''),
         'notes':            data.notes,
+        'name':             data.name,
+        'email':            data.email,
+        'phone':            data.phone,
+        'university':       data.university,
+        'graduate_year':    data.graduate_year,
+        'recruiting_channel': data.recruiting_channel,
       };
 
       let updatedCount = 0;
