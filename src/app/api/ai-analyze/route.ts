@@ -4,13 +4,57 @@ export const dynamic = 'force-dynamic';
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
+/**
+ * Google Docs の共有URLからドキュメントのIDを抽出し、プレーンテキストでエクスポートして返す
+ */
+async function fetchGoogleDocText(url: string): Promise<string> {
+    // URLからドキュメントIDを抽出
+    // 対応パターン：
+    //   https://docs.google.com/document/d/{ID}/edit
+    //   https://docs.google.com/document/d/{ID}/view
+    //   https://docs.google.com/document/d/{ID}
+    const match = url.match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
+    if (!match) {
+        throw new Error('Google Docs の URL が正しくありません。URLを確認してください。');
+    }
+    const docId = match[1];
+
+    // テキスト形式でエクスポート（"リンクを知っている人全員が閲覧可能" の設定が必要）
+    const exportUrl = `https://docs.google.com/document/d/${docId}/export?format=txt`;
+
+    const res = await fetch(exportUrl, { redirect: 'follow' });
+
+    if (!res.ok) {
+        if (res.status === 403) {
+            throw new Error('ドキュメントにアクセスできません。Google ドキュメントの共有設定を「リンクを知っている人全員が閲覧可能」に変更してください。');
+        }
+        throw new Error(`Google Docs の取得に失敗しました (status: ${res.status})`);
+    }
+
+    const text = await res.text();
+    if (!text || text.trim() === '') {
+        throw new Error('ドキュメントの内容が空です。');
+    }
+    return text;
+}
+
 export async function POST(req: NextRequest) {
     if (!GEMINI_API_KEY) {
         return NextResponse.json({ error: 'GEMINI_API_KEY が設定されていません。.env.local を確認してください。' }, { status: 503 });
     }
 
     try {
-        const { transcript } = await req.json();
+        const body = await req.json();
+        let transcript: string = body.transcript || '';
+
+        // Google Docs URL が渡された場合はそちらを優先してテキスト取得
+        if (body.googleDocsUrl && body.googleDocsUrl.trim() !== '') {
+            try {
+                transcript = await fetchGoogleDocText(body.googleDocsUrl.trim());
+            } catch (e: any) {
+                return NextResponse.json({ error: e.message }, { status: 400 });
+            }
+        }
 
         if (!transcript || transcript.trim() === '') {
             return NextResponse.json({ error: 'テキストが空です' }, { status: 400 });

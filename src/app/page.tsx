@@ -163,19 +163,23 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
 
     // AI文字起こし解析
     const [aiTranscript, setAiTranscript] = useState('');
+    const [aiGoogleDocsUrl, setAiGoogleDocsUrl] = useState('');
     const [aiAnalyzing, setAiAnalyzing] = useState(false);
     const [aiError, setAiError] = useState('');
     const [showAiPanel, setShowAiPanel] = useState(false);
 
     const handleAiAnalyze = async () => {
-        if (!aiTranscript.trim()) return;
+        if (!aiTranscript.trim() && !aiGoogleDocsUrl.trim()) return;
         setAiAnalyzing(true);
         setAiError('');
         try {
             const res = await fetch('/api/ai-analyze', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ transcript: aiTranscript }),
+                body: JSON.stringify({
+                    transcript: aiTranscript,
+                    googleDocsUrl: aiGoogleDocsUrl,
+                }),
             });
             const data = await res.json();
             if (data.error) { setAiError(data.error); return; }
@@ -357,8 +361,8 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                             <button
                                 onClick={() => setShowAiPanel(!showAiPanel)}
                                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${showAiPanel
-                                        ? 'bg-violet-100 text-violet-700 border border-violet-200'
-                                        : 'bg-gray-100 hover:bg-violet-50 text-gray-500 hover:text-violet-600 border border-gray-200'
+                                    ? 'bg-violet-100 text-violet-700 border border-violet-200'
+                                    : 'bg-gray-100 hover:bg-violet-50 text-gray-500 hover:text-violet-600 border border-gray-200'
                                     }`}
                             >
                                 <Sparkles className="w-3 h-3" />
@@ -371,25 +375,54 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                             <div className="bg-violet-50 border border-violet-200 rounded-2xl p-4 space-y-3 animate-[fadeInUp_0.3s_ease]">
                                 <p className="text-[11px] font-bold text-violet-700 flex items-center gap-1.5">
                                     <Sparkles className="w-3.5 h-3.5" />
-                                    面接の文字起こしを貼り付けるか、テキストファイルをアップロードしてください
+                                    入力方法を選んでください (下のどれか1つでOK)
                                 </p>
-                                <label className="flex items-center gap-2 px-3 py-2 bg-white border border-violet-200 rounded-xl text-[11px] font-bold text-violet-600 cursor-pointer hover:bg-violet-50 transition-colors w-fit">
-                                    <Upload className="w-3.5 h-3.5" />
-                                    .txtファイルを選択
-                                    <input type="file" accept=".txt,.md" className="hidden" onChange={handleFileUpload} />
-                                </label>
-                                <textarea
-                                    value={aiTranscript}
-                                    onChange={(e) => setAiTranscript(e.target.value)}
-                                    placeholder="ここに面接の文字起こしを貼り付けてください..."
-                                    className="w-full p-3 bg-white border border-violet-200 rounded-xl text-xs text-gray-700 min-h-[120px] focus:outline-none focus:ring-2 focus:ring-violet-300/50 placeholder-violet-300 resize-none"
-                                />
+
+                                {/* Google Docs URL */}
+                                <div className="space-y-1.5">
+                                    <label className="text-[10px] font-bold text-violet-600 uppercase tracking-wide flex items-center gap-1">
+                                        📄 Google ドキュメント URL
+                                    </label>
+                                    <input
+                                        type="url"
+                                        value={aiGoogleDocsUrl}
+                                        onChange={(e) => setAiGoogleDocsUrl(e.target.value)}
+                                        placeholder="https://docs.google.com/document/d/..."
+                                        className="w-full px-3 py-2 bg-white border border-violet-200 rounded-xl text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-violet-300/50 placeholder-violet-300"
+                                    />
+                                    <p className="text-[10px] text-violet-400">※共有設定が「リンクを知っている人全員が閲覧可能」のドキュメントのみ対応</p>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <div className="flex-1 h-px bg-violet-200" />
+                                    <span className="text-[10px] text-violet-400 font-bold">または</span>
+                                    <div className="flex-1 h-px bg-violet-200" />
+                                </div>
+
+                                {/* .txt upload / paste */}
+                                <div className="space-y-1.5">
+                                    <label className="text-[10px] font-bold text-violet-600 uppercase tracking-wide">
+                                        📝 テキストを直接貼り付け / .txtアップロード
+                                    </label>
+                                    <label className="flex items-center gap-2 px-3 py-2 bg-white border border-violet-200 rounded-xl text-[11px] font-bold text-violet-600 cursor-pointer hover:bg-violet-50 transition-colors w-fit">
+                                        <Upload className="w-3.5 h-3.5" />
+                                        .txt ファイルを選択
+                                        <input type="file" accept=".txt,.md" className="hidden" onChange={handleFileUpload} />
+                                    </label>
+                                    <textarea
+                                        value={aiTranscript}
+                                        onChange={(e) => setAiTranscript(e.target.value)}
+                                        placeholder="ここに面接の文字起こしを貼り付けてください..."
+                                        className="w-full p-3 bg-white border border-violet-200 rounded-xl text-xs text-gray-700 min-h-[100px] focus:outline-none focus:ring-2 focus:ring-violet-300/50 placeholder-violet-300 resize-none"
+                                    />
+                                </div>
+
                                 {aiError && (
-                                    <p className="text-[11px] text-red-500 font-medium">{aiError}</p>
+                                    <p className="text-[11px] text-red-500 font-medium bg-red-50 border border-red-100 rounded-lg px-3 py-2">{aiError}</p>
                                 )}
                                 <button
                                     onClick={handleAiAnalyze}
-                                    disabled={aiAnalyzing || !aiTranscript.trim()}
+                                    disabled={aiAnalyzing || (!aiTranscript.trim() && !aiGoogleDocsUrl.trim())}
                                     className="w-full flex items-center justify-center gap-2 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-colors"
                                 >
                                     {aiAnalyzing ? (
@@ -398,7 +431,7 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                         <><Sparkles className="w-4 h-4" />AIで自動入力する</>
                                     )}
                                 </button>
-                                <p className="text-[10px] text-violet-400">※入力できない頃目は空白のままになります</p>
+                                <p className="text-[10px] text-violet-400">※判断できない項目は空白のままになります</p>
                             </div>
                         )}
 
