@@ -437,7 +437,7 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
 
                         <div className="space-y-4">
                             {[
-                                { id: 'grade', label: '学年', value: grade, setter: setGrade, isInput: true, placeholder: "例: 大学3年" },
+                                { id: 'grade', label: '大学名・学年', value: grade, setter: setGrade, isInput: true, placeholder: "例: 東京大学 3年" },
                                 { id: 'graduate_year', label: '卒業年', value: editGraduateYear, setter: setEditGraduateYear, isInput: true, placeholder: "例: 2026年" },
                                 { id: 'motivation', label: '原動力の強さと方向性（軸・主体性）', value: motivation, setter: setMotivation },
                                 { id: 'grit', label: 'グリット力', value: grit, setter: setGrit },
