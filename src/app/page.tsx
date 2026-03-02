@@ -4,7 +4,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     LayoutGrid, List, Plus, Search, Filter, X, Star, AlertCircle,
     Calendar, Mail, Video, ChevronRight, Clock, Save, MoreHorizontal,
-    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu, Edit, Edit3
+    Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu, Edit, Edit3,
+    Sparkles, Upload, Loader
 } from 'lucide-react';
 
 // ─── 型定義 ───────────────────────────────────────────────
@@ -160,6 +161,50 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
     const [notes, setNotes] = useState(applicant.notes || '');
     const [grade, setGrade] = useState(applicant.grade || '');
 
+    // AI文字起こし解析
+    const [aiTranscript, setAiTranscript] = useState('');
+    const [aiAnalyzing, setAiAnalyzing] = useState(false);
+    const [aiError, setAiError] = useState('');
+    const [showAiPanel, setShowAiPanel] = useState(false);
+
+    const handleAiAnalyze = async () => {
+        if (!aiTranscript.trim()) return;
+        setAiAnalyzing(true);
+        setAiError('');
+        try {
+            const res = await fetch('/api/ai-analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ transcript: aiTranscript }),
+            });
+            const data = await res.json();
+            if (data.error) { setAiError(data.error); return; }
+            const r = data.result;
+            if (r.grade) setGrade(r.grade);
+            if (r.graduate_year) setEditGraduateYear(r.graduate_year);
+            if (r.motivation) setMotivation(r.motivation);
+            if (r.grit) setGrit(r.grit);
+            if (r.client_aptitude) setClientAptitude(r.client_aptitude);
+            if (r.intelligence_ai) setIntelligenceAi(r.intelligence_ai);
+            if (r.vexum_fit) setVexumFit(r.vexum_fit);
+            setShowAiPanel(false);
+        } catch (e: any) {
+            setAiError(e.message);
+        } finally {
+            setAiAnalyzing(false);
+        }
+    };
+
+    const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            setAiTranscript(ev.target?.result as string || '');
+        };
+        reader.readAsText(file);
+    };
+
     // 編集モード
     const [isEditMode, setIsEditMode] = useState(false);
     const [editName, setEditName] = useState(applicant.name || '');
@@ -309,7 +354,53 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                     <section className="space-y-5">
                         <div className="flex items-center justify-between">
                             <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">1次面接・評価入力</p>
+                            <button
+                                onClick={() => setShowAiPanel(!showAiPanel)}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${showAiPanel
+                                        ? 'bg-violet-100 text-violet-700 border border-violet-200'
+                                        : 'bg-gray-100 hover:bg-violet-50 text-gray-500 hover:text-violet-600 border border-gray-200'
+                                    }`}
+                            >
+                                <Sparkles className="w-3 h-3" />
+                                AI自動解析
+                            </button>
                         </div>
+
+                        {/* AI解析パネル */}
+                        {showAiPanel && (
+                            <div className="bg-violet-50 border border-violet-200 rounded-2xl p-4 space-y-3 animate-[fadeInUp_0.3s_ease]">
+                                <p className="text-[11px] font-bold text-violet-700 flex items-center gap-1.5">
+                                    <Sparkles className="w-3.5 h-3.5" />
+                                    面接の文字起こしを貼り付けるか、テキストファイルをアップロードしてください
+                                </p>
+                                <label className="flex items-center gap-2 px-3 py-2 bg-white border border-violet-200 rounded-xl text-[11px] font-bold text-violet-600 cursor-pointer hover:bg-violet-50 transition-colors w-fit">
+                                    <Upload className="w-3.5 h-3.5" />
+                                    .txtファイルを選択
+                                    <input type="file" accept=".txt,.md" className="hidden" onChange={handleFileUpload} />
+                                </label>
+                                <textarea
+                                    value={aiTranscript}
+                                    onChange={(e) => setAiTranscript(e.target.value)}
+                                    placeholder="ここに面接の文字起こしを貼り付けてください..."
+                                    className="w-full p-3 bg-white border border-violet-200 rounded-xl text-xs text-gray-700 min-h-[120px] focus:outline-none focus:ring-2 focus:ring-violet-300/50 placeholder-violet-300 resize-none"
+                                />
+                                {aiError && (
+                                    <p className="text-[11px] text-red-500 font-medium">{aiError}</p>
+                                )}
+                                <button
+                                    onClick={handleAiAnalyze}
+                                    disabled={aiAnalyzing || !aiTranscript.trim()}
+                                    className="w-full flex items-center justify-center gap-2 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-colors"
+                                >
+                                    {aiAnalyzing ? (
+                                        <><Loader className="w-4 h-4 animate-spin" />解析中...すこし待ってください</>
+                                    ) : (
+                                        <><Sparkles className="w-4 h-4" />AIで自動入力する</>
+                                    )}
+                                </button>
+                                <p className="text-[10px] text-violet-400">※入力できない頃目は空白のままになります</p>
+                            </div>
+                        )}
 
                         <div className="space-y-4">
                             {[
