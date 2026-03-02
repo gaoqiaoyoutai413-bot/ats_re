@@ -45,6 +45,9 @@ function handleAction(action, params) {
   try {
     Logger.log('[handleAction] action=' + action);
     switch (action) {
+      case 'setup':
+        setup();
+        return jsonResponse({ status: 'setup complete' });
       case 'create_applicant':
         const res = createApplicant(params.applicant);
         syncKpiSheet(); // 作成時にKPI更新

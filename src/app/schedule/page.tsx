@@ -55,6 +55,17 @@ function addDays(date: Date, n: number) {
     return d;
 }
 
+/** DateをJSTオフセット付き文字列に変換 (e.g. 2026-03-03T10:00:00+09:00) */
+function toJSTString(date: Date): string {
+    const y = date.getFullYear();
+    const mo = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    const h = String(date.getHours()).padStart(2, '0');
+    const mi = String(date.getMinutes()).padStart(2, '0');
+    const s = String(date.getSeconds()).padStart(2, '0');
+    return `${y}-${mo}-${d}T${h}:${mi}:${s}+09:00`;
+}
+
 /** 指定スロットが busy リストと重なるか判定（UTC ms で比較） */
 function isSlotBusy(slotStartMs: number, slotEndMs: number, busyList: BusySlot[]): boolean {
     return busyList.some(b => {
@@ -199,8 +210,9 @@ function SchedulePage() {
         if (!selectedSlot) return;
         setBooking(true);
         try {
-            const startTime = selectedSlot.iso;
-            const endTime = new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000).toISOString();
+            const startTime = toJSTString(new Date(selectedSlot.iso));
+            const endDate = new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000);
+            const endTime = toJSTString(endDate);
             const res = await fetch('/api/gas', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
