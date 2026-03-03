@@ -5,7 +5,7 @@ import {
     LayoutGrid, List, Plus, Search, Filter, X, Star, AlertCircle,
     Calendar, Mail, Video, ChevronRight, Clock, Save, MoreHorizontal,
     Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu, Edit, Edit3,
-    Sparkles, Upload, Loader
+    Sparkles, Upload, Loader, HelpCircle
 } from 'lucide-react';
 
 // ─── 型定義 ───────────────────────────────────────────────
@@ -148,6 +148,107 @@ function KpiCard({ icon, label, value, badge, color }: { icon: React.ReactNode; 
     );
 }
 
+// ─── ヘルプポップアップ ───────────────────────────────────────
+const HELP_CONTENT: Record<string, { title: string; steps: string[] }> = {
+    profile: {
+        title: '基本プロフィールの操作方法',
+        steps: [
+            '右上の✏️アイコンを押すと編集モードになります',
+            '氏名・メール・電話・地域・採用媒体を直接入力できます',
+            'ステータスはプルダウンから選択してください',
+            '「社員情報登録中」に変更するとオンボーディングが自動開始されます',
+            '「1次不合格」「最終不合格」に変更するとお見送りメールが自動送信されます',
+            '変更後は必ず下の「保存」ボタンを押してください',
+        ]
+    },
+    evaluation: {
+        title: '1次面接評価の操作方法',
+        steps: [
+            '大学名・学年と卒業年はテキスト入力です',
+            '各評価項目（原動力・グリット力等）は自由記述で入力してください',
+            '「AI自動解析」ボタンを押すと、面接の文字起こしから自動で入力できます',
+            'AI解析ではGoogleドキュメントURL、.txtファイル、直接貼付けの3つの入力方法が使えます',
+            'AIが入力した内容は必ず確認・修正してから保存してください',
+        ]
+    },
+    attributes: {
+        title: '属性タグの操作方法',
+        steps: [
+            '候補者の特性に合うタグをクリックして選択してください',
+            'もう一度クリックすると選択解除できます',
+            '複数のタグを同時に選択可能です',
+            'タグはダッシュボードのカードにも表示されます',
+        ]
+    },
+    finalLink: {
+        title: '最終面接リンクの操作方法',
+        steps: [
+            'ステータスが「最終面接調整中」の時に表示されます',
+            '各担当者の「コピー」ボタンを押すと、その担当者専用の日程調整リンクがコピーされます',
+            'コピーしたリンクを候補者に送信してください',
+            '過去1ヶ月の面接回数も確認できます',
+        ]
+    },
+    notes: {
+        title: '全体メモの操作方法',
+        steps: [
+            '自由記述のメモ欄です',
+            '面接の所感、特記事項などを自由に入力できます',
+            '他の担当者への引き継ぎ情報としても活用できます',
+        ]
+    },
+    save: {
+        title: '保存ボタンの操作方法',
+        steps: [
+            'このボタンを押すと、上のすべての変更がスプレッドシートに保存されます',
+            'ステータスを「社員情報登録中」に変更して保存すると、オンボーディングが自動実行されます',
+            'ステータスを「1次不合格」「最終不合格」に変更すると、不合格メールが自動送信されます',
+            'いずれも確認ダイアログが表示されるので、安心して操作できます',
+        ]
+    },
+};
+
+function HelpButton({ helpKey }: { helpKey: string }) {
+    const [show, setShow] = useState(false);
+    const content = HELP_CONTENT[helpKey];
+    if (!content) return null;
+    return (
+        <>
+            <button
+                onClick={(e) => { e.stopPropagation(); setShow(true); }}
+                className="w-4 h-4 rounded-full bg-gray-200 hover:bg-blue-100 text-gray-400 hover:text-blue-500 flex items-center justify-center transition-colors flex-shrink-0"
+                title="操作マニュアル"
+            >
+                <HelpCircle className="w-3 h-3" />
+            </button>
+            {show && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center" onClick={() => setShow(false)}>
+                    <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
+                    <div className="relative bg-white rounded-2xl shadow-2xl max-w-sm w-full mx-4 p-5 space-y-3 animate-[fadeInUp_0.2s_ease]" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-extrabold text-gray-800 flex items-center gap-2">
+                                <HelpCircle className="w-4 h-4 text-blue-500" />
+                                {content.title}
+                            </h3>
+                            <button onClick={() => setShow(false)} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
+                                <X className="w-4 h-4 text-gray-400" />
+                            </button>
+                        </div>
+                        <ol className="space-y-2 pl-1">
+                            {content.steps.map((step, i) => (
+                                <li key={i} className="flex items-start gap-2 text-xs text-gray-600 leading-relaxed">
+                                    <span className="w-5 h-5 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0 mt-0.5">{i + 1}</span>
+                                    {step}
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
+                </div>
+            )}
+        </>
+    );
+}
+
 // ─── 応募者ドロワー ───────────────────────────────────────
 function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { applicant: Applicant; allApplicants: Applicant[]; onClose: () => void; onUpdated: () => void }) {
     const [saving, setSaving] = useState(false);
@@ -281,7 +382,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                 <div className="flex-1 overflow-y-auto p-6 space-y-8">
                     {/* プロフィール */}
                     <section>
-                        <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-4">基本プロフィール</p>
+                        <div className="flex items-center gap-1.5 mb-4">
+                            <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">基本プロフィール</p>
+                            <HelpButton helpKey="profile" />
+                        </div>
                         <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm space-y-4">
                             <div className="flex gap-4 items-center">
                                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-extrabold text-white shadow-inner ${getAvatarStyle(applicant.name)}`}>
@@ -357,7 +461,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                     {/* 面接評価フォーム */}
                     <section className="space-y-5">
                         <div className="flex items-center justify-between">
-                            <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">1次面接・評価入力</p>
+                            <div className="flex items-center gap-1.5">
+                                <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">1次面接・評価入力</p>
+                                <HelpButton helpKey="evaluation" />
+                            </div>
                             <button
                                 onClick={() => setShowAiPanel(!showAiPanel)}
                                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${showAiPanel
@@ -473,7 +580,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
 
                     {/* 属性選択 */}
                     <section>
-                        <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-4">属性（タグ）</p>
+                        <div className="flex items-center gap-1.5 mb-4">
+                            <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">属性（タグ）</p>
+                            <HelpButton helpKey="attributes" />
+                        </div>
                         <div className="flex flex-wrap gap-2">
                             {ATTRIBUTE_OPTIONS.map((attr) => (
                                 <button
@@ -492,7 +602,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                     {/* 最終面接調整中: リンクコピー */}
                     {status === '最終面接調整中' && (
                         <section>
-                            <p className="text-[10px] font-extrabold text-rose-400 uppercase tracking-widest mb-3">最終面接 調整リンク</p>
+                            <div className="flex items-center gap-1.5 mb-3">
+                                <p className="text-[10px] font-extrabold text-rose-400 uppercase tracking-widest">最終面接 調整リンク</p>
+                                <HelpButton helpKey="finalLink" />
+                            </div>
                             <div className="space-y-2">
                                 {[
                                     { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
@@ -542,7 +655,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
 
                     {/* その他備考 */}
                     <section>
-                        <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-4">全体メモ / 備考</p>
+                        <div className="flex items-center gap-1.5 mb-4">
+                            <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest">全体メモ / 備考</p>
+                            <HelpButton helpKey="notes" />
+                        </div>
                         <textarea
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
@@ -554,6 +670,10 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
 
                 {/* フッター */}
                 <div className="p-6 border-t border-gray-100 bg-gray-50/50">
+                    <div className="flex items-center gap-1.5 mb-3">
+                        <HelpButton helpKey="save" />
+                        <span className="text-[10px] text-gray-400 font-bold">保存の前に確認</span>
+                    </div>
                     <button
                         disabled={saving}
                         onClick={async () => {
