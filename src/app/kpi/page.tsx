@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { LayoutGrid, Calendar, TrendingUp, Target, Save, Briefcase, FileText, Copy, Plus, X, Menu } from 'lucide-react';
+import { HelpButton } from '@/components/HelpButton';
 
 // 設定したい目標キー
 const FUNNEL_KEYS = [
@@ -248,7 +249,21 @@ export default function KpiGoalsPage() {
             <main className="lg:ml-60 p-4 sm:p-8 w-full max-w-5xl">
                 <div className="flex justify-between items-start mb-6 sm:mb-8">
                     <div>
-                        <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">月間目標設定</h1>
+                        <div className="flex items-center gap-2">
+                            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">月間目標設定</h1>
+                            <HelpButton
+                                title="月間目標設定の使い方"
+                                steps={[
+                                    '対象月を選択して目標値を入力します',
+                                    '「先月の目標をコピー」ボタンで前月の値を複製できます',
+                                    'ファネル目標は応募数・面接数・合格数などを工程ごとに設定',
+                                    '媒体別目標では各採用媒体ごとの応募目標を設定可能',
+                                    '新しい媒体も「+」ボタンで追加できます',
+                                    '保存ボタンでスプレッドシートに反映されます',
+                                    '設定した目標はレポートページの月次推移に反映されます',
+                                ]}
+                            />
+                        </div>
                         <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">Monthly KPI Goals Configuration</p>
                     </div>
                 </div>

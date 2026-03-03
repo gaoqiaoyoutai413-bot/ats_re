@@ -6,6 +6,7 @@ import {
     PieChart as PieChartIcon, BarChart3, Target, ArrowUpRight, ArrowDownRight,
     Users2, ClipboardCheck, GraduationCap, Building2, List, X, Menu
 } from 'lucide-react';
+import { HelpButton } from '@/components/HelpButton';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
     PieChart, Pie, Cell, Legend
@@ -420,7 +421,20 @@ export default function ReportsPage() {
                 <div className="relative z-10">
                     <div className="flex justify-between items-start mb-6 sm:mb-8">
                         <div>
-                            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">採用レポート</h1>
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">採用レポート</h1>
+                                <HelpButton
+                                    title="採用レポートの使い方"
+                                    steps={[
+                                        '採用媒体・担当者でフィルタリングできます',
+                                        'KPIカードで総応募数・合格率・採用確定数が確認できます',
+                                        '選考ファネルグラフで各工程の人数を可視化しています',
+                                        '媒体別円グラフでどの採用媒体からの応募が多いか分かります',
+                                        '月次推移テーブルで目標値との達成度を確認できます',
+                                        '目標値は「月間目標設定」ページから設定可能です',
+                                    ]}
+                                />
+                            </div>
                             <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">Recruitment Performance Analytics</p>
                         </div>
                     </div>

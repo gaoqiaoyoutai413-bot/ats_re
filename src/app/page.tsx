@@ -206,6 +206,18 @@ const HELP_CONTENT: Record<string, { title: string; steps: string[] }> = {
             'いずれも確認ダイアログが表示されるので、安心して操作できます',
         ]
     },
+    dashboard: {
+        title: 'ダッシュボードの使い方',
+        steps: [
+            '上のPhaseA/B/Cカードをクリックすると表示フェーズが切り替わります',
+            'PhaseA=選考中、PhaseB=入社・研修中、PhaseC=クローズ（不合格等）',
+            '検索ボックスで名前・メール・ステータス等で絞り込みできます',
+            'リスト/カンバンの切り替えは右上のアイコンで切替え可能です',
+            '応募者の行をクリックすると詳細ドロワーが開きます',
+            'ステータスはリスト内のプルダウンから直接変更も可能です',
+            '「新規応募者登録」ボタンで応募フォームを開きます',
+        ]
+    },
 };
 
 function HelpButton({ helpKey }: { helpKey: string }) {
@@ -1261,7 +1273,10 @@ export default function DashboardPage() {
                     {/* トップバー */}
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
                         <div>
-                            <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">採用管理ダッシュボード</h1>
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900">採用管理ダッシュボード</h1>
+                                <HelpButton helpKey="dashboard" />
+                            </div>
                             <p className="text-gray-400 text-xs sm:text-sm mt-1">応募者のステータスと面接日程を一元管理します</p>
                         </div>
                         <div className="flex gap-3 w-full md:w-auto">

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Calendar, Clock, MapPin, User, Mail, Sparkles, ChevronLeft, ChevronRight, Menu, CheckCircle2, Video, TrendingUp, LayoutGrid, Target, Filter, Star, X } from 'lucide-react';
+import { HelpButton } from '@/components/HelpButton';
 
 // ─────────────────────────────────────────────────────────
 // 型定義
@@ -173,7 +174,19 @@ export default function CalendarPage() {
                 <main className="lg:ml-64 p-4 sm:p-8">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 sm:mb-8 gap-4">
                         <div>
-                            <h1 className="text-2xl font-extrabold text-gray-900">面接カレンダー</h1>
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-2xl font-extrabold text-gray-900">面接カレンダー</h1>
+                                <HelpButton
+                                    title="面接カレンダーの使い方"
+                                    steps={[
+                                        'カレンダーに1次面接（青）と最終面接（紫）の予定が表示されます',
+                                        '左右の矢印ボタンで月を切り替えられます',
+                                        '日付をクリックすると、その日の面接一覧が右側に表示されます',
+                                        '各イベントにはGoogle Meetリンクが付いており、クリックで直接参加できます',
+                                        '担当者名も表示されるので、誰がどの面接を担当するか一目で確認できます',
+                                    ]}
+                                />
+                            </div>
                             <p className="text-gray-400 text-sm mt-1">1次・最終面接の日程を月次で確認できます</p>
                         </div>
                         {/* 凡例 */}
