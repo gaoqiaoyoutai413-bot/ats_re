@@ -516,7 +516,7 @@ export default function ReportsPage() {
                         </div>
 
                         {/* 媒体別 */}
-                        <div className="col-span-5 bg-white rounded-[2rem] p-8 shadow-sm border border-gray-100">
+                        <div className="xl:w-5/12 bg-white rounded-[2rem] p-6 sm:p-8 shadow-sm border border-gray-100">
                             <h2 className="text-lg font-black text-gray-800 mb-8 uppercase tracking-tight flex items-center gap-2">
                                 <PieChartIcon className="w-5 h-5 text-indigo-500" /> 媒体別集計
                             </h2>
