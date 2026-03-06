@@ -582,7 +582,7 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                             value={item.value}
                                             onChange={(e) => item.setter(e.target.value)}
                                             placeholder="詳細を入力..."
-                                            className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm min-h-[80px] focus:outline-none focus:ring-2 focus:ring-blue-500/10 focus:bg-white transition-all text-gray-700 placeholder-gray-300"
+                                            className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl text-sm min-h-[140px] focus:outline-none focus:ring-2 focus:ring-blue-500/10 focus:bg-white transition-all text-gray-700 placeholder-gray-300"
                                         />
                                     )}
                                 </div>
