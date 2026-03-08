@@ -801,10 +801,11 @@ function cleanupProperties() {
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const requiredHeaders = [
-    'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel', 'status', 'assignee_email', 'interview_date', 'meet_url', 'event_id',
+    'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel',
+    'status', 'assignee_email', 'interview_date', 'meet_url', 'event_id',
     'motivation', 'grit', 'client_aptitude', 'intelligence_ai', 'vexum_fit', 'attributes', 'notes',
-    'university', 'graduate_year', 'grade',
-    'final_assignee_email', 'final_interview_date', 'final_meet_url', 'final_event_id'
+    'final_assignee_email', 'final_interview_date', 'final_meet_url', 'final_event_id',
+    'grit_score', 'graduate_year', 'grade', 'vexum_fit_score', 'motivation_score', 'intelligence_ai_score', 'client_aptitude_score'
   ];
 
   let appSheet = ss.getSheetByName(APPLICANTS_SHEET_NAME);
