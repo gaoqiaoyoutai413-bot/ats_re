@@ -9,6 +9,7 @@
 const APPLICANTS_SHEET_NAME = 'Applicants';
 const STAFF_SHEET_NAME = 'Staff';
 const KPI_SHEET_NAME = 'KPI';
+const TEAMS_SHEET_NAME = 'Teams';
 
 // ─── ステータス・フェーズ定義（GAS側でも共通化） ─────────────────
 const STATUS_GROUPS = {
@@ -863,6 +864,21 @@ function setup() {
     Logger.log('✅ KPI シートを作成しました');
   }
 
+  let teamsSheet = ss.getSheetByName(TEAMS_SHEET_NAME);
+  if (!teamsSheet) {
+    teamsSheet = ss.insertSheet(TEAMS_SHEET_NAME);
+    var teamsRows = [
+      ['team_name', 'leader_slack_id'],
+      ['チーム尾山', ''],
+      ['チーム庄田', ''],
+      ['チーム岡田', ''],
+      ['チーム林', ''],
+      ['チーム川瀬', '']
+    ];
+    teamsSheet.getRange(1, 1, teamsRows.length, 2).setValues(teamsRows);
+    Logger.log('✅ Teams シートを作成しました。leader_slack_id 列に各リーダーのSlackユーザーIDを入力してください。');
+  }
+
   Logger.log('🎉 セットアップ完了！');
 }
 
@@ -1474,6 +1490,23 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
 }
 
 // ─────────────────────────────────────────────────────────────
+// チーム管理（Teamsシートから取得）
+// ─────────────────────────────────────────────────────────────
+function getTeams() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(TEAMS_SHEET_NAME);
+  if (!sheet) return [];
+  var data = sheet.getDataRange().getValues();
+  var teams = [];
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0]) {
+      teams.push({ name: String(data[i][0]).trim(), slackId: String(data[i][1] || '').trim() });
+    }
+  }
+  return teams;
+}
+
+// ─────────────────────────────────────────────────────────────
 // 最終面接結果 Slackモーダルインタラクション＆1時間後通知
 // ─────────────────────────────────────────────────────────────
 
@@ -1599,6 +1632,20 @@ function handleSlackInteraction(payload) {
 }
 
 function openEvaluationModal(triggerId, applicantId) {
+  // Teamsシートからチーム一覧を動的に取得
+  var teams = getTeams();
+  var teamOptions = [];
+  for (var t = 0; t < teams.length; t++) {
+    teamOptions.push({
+      "text": { "type": "plain_text", "text": teams[t].name },
+      "value": teams[t].name
+    });
+  }
+  // チームが0件の場合はダミーを1つ入れる（Slackは空のoptionsを許さない）
+  if (teamOptions.length === 0) {
+    teamOptions.push({ "text": { "type": "plain_text", "text": "未設定" }, "value": "未設定" });
+  }
+
   var view = {
     "type": "modal",
     "callback_id": "modal_evaluate_final",
@@ -1629,13 +1676,7 @@ function openEvaluationModal(triggerId, applicantId) {
           "type": "static_select",
           "action_id": "act_team",
           "placeholder": { "type": "plain_text", "text": "配属先を選択" },
-          "options": [
-            { "text": { "type": "plain_text", "text": "チーム尾山" }, "value": "チーム尾山" },
-            { "text": { "type": "plain_text", "text": "チーム庄田" }, "value": "チーム庄田" },
-            { "text": { "type": "plain_text", "text": "チーム岡田" }, "value": "チーム岡田" },
-            { "text": { "type": "plain_text", "text": "チーム林" }, "value": "チーム林" },
-            { "text": { "type": "plain_text", "text": "チーム川瀬" }, "value": "チーム川瀬" }
-          ]
+          "options": teamOptions
         },
         "label": { "type": "plain_text", "text": "配属候補チーム" }
       },
@@ -1704,6 +1745,24 @@ function processEvaluationSubmission(payload) {
       channel: channel,
       text: "✅ " + applicantName + " さんの最終面接結果が登録されました。\n(結果: " + newStatus + " / チーム: " + (teamName || "未定") + ")"
     });
+  }
+
+  // チームリーダーにDM通知
+  if (teamName) {
+    var teams = getTeams();
+    for (var t = 0; t < teams.length; t++) {
+      if (teams[t].name === teamName && teams[t].slackId) {
+        sendSlackRequest('chat.postMessage', {
+          channel: teams[t].slackId,
+          text: "🎉 *新メンバー配属のお知らせ*\n\n"
+            + "*" + applicantName + "* さんが *" + teamName + "* に配属予定となりました。\n"
+            + "結果: " + newStatus + "\n"
+            + (comment ? "コメント: " + comment : "")
+        });
+        Logger.log('[processEvaluation] DM sent to team leader: ' + teams[t].slackId);
+        break;
+      }
+    }
   }
 
   return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
