@@ -1726,7 +1726,8 @@ function processEvaluationSubmission(payload) {
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][idCol]) === String(applicantId)) {
       applicantName = data[i][headers.indexOf('name')];
-      if (statusCol > -1) sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
+      // TODO: テスト完了後にコメントを外してステータス自動変更を有効にする
+      // if (statusCol > -1) sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
       sheet.getRange(i + 1, teamCol + 1).setValue(teamName);
       if (notesCol > -1) {
         var existingNotes = data[i][notesCol] || '';
