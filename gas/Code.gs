@@ -1329,7 +1329,7 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
     attrs = applicant.attributes || '未設定';
   }
 
-  // 評価コメントを短縮（Slackでは長すぎないように最大100文字）
+  // 評価コメント（Slackの1ブロック制限3000文字以内になるよう、安全のため最大2900文字）
   function truncate(text, max) {
     if (!text) return '未入力';
     return text.length > max ? text.substring(0, max) + '...' : text;
@@ -1409,13 +1409,27 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
     { type: 'divider' },
     {
       type: 'section',
-      text: { type: 'mrkdwn', text: '*📝 評価コメント要約*\n'
-        + '• *原動力:* ' + truncate(applicant.motivation, 100) + '\n'
-        + '• *グリット:* ' + truncate(applicant.grit, 100) + '\n'
-        + '• *クライアント適性:* ' + truncate(applicant.client_aptitude, 100) + '\n'
-        + '• *地頭・AI:* ' + truncate(applicant.intelligence_ai, 100) + '\n'
-        + '• *VEXUM適正:* ' + truncate(applicant.vexum_fit, 100)
-      }
+      text: { type: 'mrkdwn', text: '*📝 評価コメント詳細*' }
+    },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*【原動力・主体性】*\n' + truncate(applicant.motivation, 2900) }
+    },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*【グリット力】*\n' + truncate(applicant.grit, 2900) }
+    },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*【クライアントワーク適性】*\n' + truncate(applicant.client_aptitude, 2900) }
+    },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*【地頭・AI感度】*\n' + truncate(applicant.intelligence_ai, 2900) }
+    },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*【VEXUM適正】*\n' + truncate(applicant.vexum_fit, 2900) }
     }
   ];
 
