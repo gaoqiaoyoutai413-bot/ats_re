@@ -1626,9 +1626,16 @@ function openEvaluationModal(triggerId, applicantId) {
         "block_id": "blk_team",
         "optional": true,
         "element": {
-          "type": "plain_text_input",
+          "type": "static_select",
           "action_id": "act_team",
-          "placeholder": { "type": "plain_text", "text": "例：AI開発チーム、営業第1など" }
+          "placeholder": { "type": "plain_text", "text": "配属先を選択" },
+          "options": [
+            { "text": { "type": "plain_text", "text": "チーム尾山" }, "value": "チーム尾山" },
+            { "text": { "type": "plain_text", "text": "チーム庄田" }, "value": "チーム庄田" },
+            { "text": { "type": "plain_text", "text": "チーム岡田" }, "value": "チーム岡田" },
+            { "text": { "type": "plain_text", "text": "チーム林" }, "value": "チーム林" },
+            { "text": { "type": "plain_text", "text": "チーム川瀬" }, "value": "チーム川瀬" }
+          ]
         },
         "label": { "type": "plain_text", "text": "配属候補チーム" }
       },
@@ -1657,7 +1664,7 @@ function processEvaluationSubmission(payload) {
   var values = payload.view.state.values;
   
   var newStatus = values.blk_result.act_result.selected_option.value;
-  var teamName = values.blk_team.act_team.value || '';
+  var teamName = (values.blk_team.act_team.selected_option && values.blk_team.act_team.selected_option.value) || '';
   var comment = values.blk_comment.act_comment.value || '';
   
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
