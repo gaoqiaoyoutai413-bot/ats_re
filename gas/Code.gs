@@ -32,6 +32,13 @@ function doGet(e) {
 
 function doPost(e) {
   try {
+    // Slackからのインタラクティブ操作 (application/x-www-form-urlencoded)
+    if (e.parameter && e.parameter.payload) {
+      Logger.log('[doPost] Slack interaction received');
+      return handleSlackInteraction(JSON.parse(e.parameter.payload));
+    }
+
+    // 通常のJSONリクエスト (application/json)
     const params = JSON.parse(e.postData.contents);
     Logger.log('[doPost] action=' + params.action + ' params=' + JSON.stringify(params));
     return handleAction(params.action, params);
@@ -1464,6 +1471,205 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
     Logger.log('[notifyFinalInterview] Error: ' + error.toString());
     return { success: false, error: error.toString() };
   }
+}
+
+}
+
+// ─────────────────────────────────────────────────────────────
+// 最終面接結果 Slackモーダルインタラクション＆1時間後通知
+// ─────────────────────────────────────────────────────────────
+
+// トリガーで定期実行する関数（15分や30分おきに実行）
+function cronCheckFinalInterviews() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return;
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var nameCol = headers.indexOf('name');
+  var statusCol = headers.indexOf('status');
+  var dateCol = headers.indexOf('final_interview_date');
+
+  var notifCol = headers.indexOf('final_notification_sent');
+  if (notifCol === -1) {
+    notifCol = headers.length;
+    sheet.getRange(1, notifCol + 1).setValue('final_notification_sent');
+    headers.push('final_notification_sent');
+  }
+
+  var now = new Date();
+  var slackChannel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!slackChannel) return;
+
+  for (var i = 1; i < data.length; i++) {
+    var status = data[i][statusCol];
+    var dateStr = data[i][dateCol];
+    var sent = data[i][notifCol];
+
+    // ステータスが「最終面接待ち」で、まだ通知を送っておらず、日時が設定されているもの
+    if (status === '最終面接待ち' && !sent && dateStr) {
+      var meetTime = new Date(dateStr);
+      // 面接開始時刻から1時間経過しているか？ ( 1時間 = 3600000 ms )
+      if ((now.getTime() - meetTime.getTime()) > 60 * 60 * 1000) {
+        var applicant = { id: data[i][idCol], name: data[i][nameCol] };
+        
+        sendFinalNotification(applicant, slackChannel);
+        // 通知送信済みフラグを立てる
+        sheet.getRange(i + 1, notifCol + 1).setValue('true');
+      }
+    }
+  }
+}
+
+function sendFinalNotification(applicant, slackChannel) {
+  var text = "面接お疲れ様でした！\n本日の最終面接(" + applicant.name + " 様)はいかがでしたか？\n以下のボタンから合否と配属候補チームを入力してください。";
+  var blocks = [
+    {
+      "type": "section",
+      "text": { "type": "mrkdwn", "text": text }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": { "type": "plain_text", "text": "合否・配属を入力する", "emoji": true },
+          "style": "primary",
+          "value": String(applicant.id),
+          "action_id": "btn_evaluate_final"
+        }
+      ]
+    }
+  ];
+  sendSlackRequest('chat.postMessage', {
+    channel: slackChannel,
+    blocks: blocks,
+    text: "最終面接結果の入力依頼"
+  });
+}
+
+function handleSlackInteraction(payload) {
+  try {
+    if (payload.type === 'interactive_message' || payload.type === 'block_actions') {
+      var actionId = payload.actions[0].action_id;
+      if (actionId === 'btn_evaluate_final') {
+        var applicantId = payload.actions[0].value;
+        return openEvaluationModal(payload.trigger_id, applicantId);
+      }
+    } else if (payload.type === 'view_submission') {
+      if (payload.view.callback_id === 'modal_evaluate_final') {
+        return processEvaluationSubmission(payload);
+      }
+    }
+    return ContentService.createTextOutput('');
+  } catch (e) {
+    Logger.log('[handleSlackInteraction] error: ' + e);
+    return ContentService.createTextOutput(e.toString());
+  }
+}
+
+function openEvaluationModal(triggerId, applicantId) {
+  var view = {
+    "type": "modal",
+    "callback_id": "modal_evaluate_final",
+    "private_metadata": applicantId,
+    "title": { "type": "plain_text", "text": "最終面接結果の入力" },
+    "submit": { "type": "plain_text", "text": "ATSに送信" },
+    "close": { "type": "plain_text", "text": "キャンセル" },
+    "blocks": [
+      {
+        "type": "input",
+        "block_id": "blk_result",
+        "element": {
+          "type": "static_select",
+          "action_id": "act_result",
+          "placeholder": { "type": "plain_text", "text": "選択してください" },
+          "options": [
+            { "text": { "type": "plain_text", "text": "✅ 内定（社員情報登録へ進む）" }, "value": "社員情報登録中" },
+            { "text": { "type": "plain_text", "text": "❌ 不合格" }, "value": "最終不合格" }
+          ]
+        },
+        "label": { "type": "plain_text", "text": "合否結果" }
+      },
+      {
+        "type": "input",
+        "block_id": "blk_team",
+        "optional": true,
+        "element": {
+          "type": "plain_text_input",
+          "action_id": "act_team",
+          "placeholder": { "type": "plain_text", "text": "例：AI開発チーム、営業第1など" }
+        },
+        "label": { "type": "plain_text", "text": "配属候補チーム" }
+      },
+      {
+        "type": "input",
+        "block_id": "blk_comment",
+        "optional": true,
+        "element": {
+          "type": "plain_text_input",
+          "action_id": "act_comment",
+          "multiline": true,
+          "placeholder": { "type": "plain_text", "text": "評価の詳細、フィードバック等" }
+        },
+        "label": { "type": "plain_text", "text": "面接官コメント" }
+      }
+    ]
+  };
+  
+  var resp = sendSlackRequest('views.open', { trigger_id: triggerId, view: view });
+  Logger.log('views.open response: ' + JSON.stringify(resp));
+  return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
+}
+
+function processEvaluationSubmission(payload) {
+  var applicantId = payload.view.private_metadata;
+  var values = payload.view.state.values;
+  
+  var newStatus = values.blk_result.act_result.selected_option.value;
+  var teamName = values.blk_team.act_team.value || '';
+  var comment = values.blk_comment.act_comment.value || '';
+  
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var statusCol = headers.indexOf('status');
+  var notesCol = headers.indexOf('notes');
+  
+  var teamCol = headers.indexOf('assigned_team');
+  if (teamCol === -1) {
+    teamCol = headers.length;
+    sheet.getRange(1, teamCol + 1).setValue('assigned_team');
+    headers.push('assigned_team');
+  }
+
+  var applicantName = '不明';
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][idCol]) === String(applicantId)) {
+      applicantName = data[i][headers.indexOf('name')];
+      if (statusCol > -1) sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
+      sheet.getRange(i + 1, teamCol + 1).setValue(teamName);
+      if (notesCol > -1) {
+        var existingNotes = data[i][notesCol] || '';
+        var newNote = existingNotes + "\n\n【最終面接結果】\n結果: " + newStatus + "\n配属候補: " + (teamName || "未定") + "\nコメント: " + comment;
+        sheet.getRange(i + 1, notesCol + 1).setValue(newNote);
+      }
+      SpreadsheetApp.flush();
+      break;
+    }
+  }
+
+  // Submitされた結果を元通知チャンネルに返信
+  var channel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (channel) {
+    sendSlackRequest('chat.postMessage', {
+      channel: channel,
+      text: "✅ " + applicantName + " さんの最終面接結果が登録されました。\n(結果: " + newStatus + " / チーム: " + (teamName || "未定") + ")"
+    });
+  }
+
+  return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
 }
 
 function generateEmailAddress(firstNameRomaji, lastNameRomaji) {
