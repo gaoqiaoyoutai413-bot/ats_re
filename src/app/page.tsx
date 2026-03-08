@@ -25,6 +25,11 @@ interface Applicant {
     client_aptitude: string;
     intelligence_ai: string;
     vexum_fit: string;
+    motivation_score?: number;
+    grit_score?: number;
+    client_aptitude_score?: number;
+    intelligence_ai_score?: number;
+    vexum_fit_score?: number;
     attributes: string;
     notes: string;
     // 最終面接用
@@ -273,6 +278,13 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
     const [notes, setNotes] = useState(applicant.notes || '');
     const [grade, setGrade] = useState(applicant.grade || '');
 
+    // スコア (5点満点)
+    const [motivationScore, setMotivationScore] = useState(Number(applicant.motivation_score) || 0);
+    const [gritScore, setGritScore] = useState(Number(applicant.grit_score) || 0);
+    const [clientAptitudeScore, setClientAptitudeScore] = useState(Number(applicant.client_aptitude_score) || 0);
+    const [intelligenceAiScore, setIntelligenceAiScore] = useState(Number(applicant.intelligence_ai_score) || 0);
+    const [vexumFitScore, setVexumFitScore] = useState(Number(applicant.vexum_fit_score) || 0);
+
     // AI文字起こし解析
     const [aiTranscript, setAiTranscript] = useState('');
     const [aiGoogleDocsUrl, setAiGoogleDocsUrl] = useState('');
@@ -303,6 +315,12 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
             if (r.client_aptitude) setClientAptitude(r.client_aptitude);
             if (r.intelligence_ai) setIntelligenceAi(r.intelligence_ai);
             if (r.vexum_fit) setVexumFit(r.vexum_fit);
+            // スコア反映
+            if (r.motivation_score) setMotivationScore(Number(r.motivation_score) || 0);
+            if (r.grit_score) setGritScore(Number(r.grit_score) || 0);
+            if (r.client_aptitude_score) setClientAptitudeScore(Number(r.client_aptitude_score) || 0);
+            if (r.intelligence_ai_score) setIntelligenceAiScore(Number(r.intelligence_ai_score) || 0);
+            if (r.vexum_fit_score) setVexumFitScore(Number(r.vexum_fit_score) || 0);
             setShowAiPanel(false);
         } catch (e: any) {
             setAiError(e.message);
@@ -557,17 +575,35 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                             {[
                                 { id: 'grade', label: '大学名・学年', value: grade, setter: setGrade, isInput: true, placeholder: "例: 東京大学 3年" },
                                 { id: 'graduate_year', label: '卒業年', value: editGraduateYear, setter: setEditGraduateYear, isInput: true, placeholder: "例: 2026年" },
-                                { id: 'motivation', label: '原動力の強さと方向性（軸・主体性）', value: motivation, setter: setMotivation },
-                                { id: 'grit', label: 'グリット力', value: grit, setter: setGrit },
-                                { id: 'client', label: 'クライアントワーク適性', value: clientAptitude, setter: setClientAptitude },
-                                { id: 'intelligence', label: '地頭とAIへの感度', value: intelligenceAi, setter: setIntelligenceAi },
-                                { id: 'vexum', label: 'VEXUM適正', value: vexumFit, setter: setVexumFit },
+                                { id: 'motivation', label: '原動力の強さと方向性（軸・主体性）', value: motivation, setter: setMotivation, score: motivationScore, scoreSetter: setMotivationScore },
+                                { id: 'grit', label: 'グリット力', value: grit, setter: setGrit, score: gritScore, scoreSetter: setGritScore },
+                                { id: 'client', label: 'クライアントワーク適性', value: clientAptitude, setter: setClientAptitude, score: clientAptitudeScore, scoreSetter: setClientAptitudeScore },
+                                { id: 'intelligence', label: '地頭とAIへの感度', value: intelligenceAi, setter: setIntelligenceAi, score: intelligenceAiScore, scoreSetter: setIntelligenceAiScore },
+                                { id: 'vexum', label: 'VEXUM適正', value: vexumFit, setter: setVexumFit, score: vexumFitScore, scoreSetter: setVexumFitScore },
                             ].map((item) => (
                                 <div key={item.id} className="space-y-2">
-                                    <label className="text-xs font-extrabold text-gray-600 flex items-center gap-2">
-                                        <div className="w-1 h-1 bg-blue-400 rounded-full"></div>
-                                        {item.label}
-                                    </label>
+                                    <div className="flex items-center justify-between">
+                                        <label className="text-xs font-extrabold text-gray-600 flex items-center gap-2">
+                                            <div className="w-1 h-1 bg-blue-400 rounded-full"></div>
+                                            {item.label}
+                                        </label>
+                                        {item.scoreSetter && (
+                                            <div className="flex items-center gap-0.5">
+                                                {[1, 2, 3, 4, 5].map(n => (
+                                                    <button
+                                                        key={n}
+                                                        type="button"
+                                                        onClick={() => item.scoreSetter!(item.score === n ? 0 : n)}
+                                                        className="transition-all hover:scale-110"
+                                                        title={`${n}点`}
+                                                    >
+                                                        <Star className={`w-4 h-4 ${n <= (item.score || 0) ? 'fill-amber-400 text-amber-400' : 'text-gray-300'}`} />
+                                                    </button>
+                                                ))}
+                                                <span className="text-[10px] font-bold text-gray-400 ml-1 w-6 text-right">{item.score || '-'}/5</span>
+                                            </div>
+                                        )}
+                                    </div>
                                     {item.isInput ? (
                                         <input
                                             type="text"
@@ -727,7 +763,12 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                             recruiting_channel: editChannel,
                                             university: editUniversity,
                                             graduate_year: editGraduateYear,
-                                            grade: grade
+                                            grade: grade,
+                                            motivation_score: motivationScore,
+                                            grit_score: gritScore,
+                                            client_aptitude_score: clientAptitudeScore,
+                                            intelligence_ai_score: intelligenceAiScore,
+                                            vexum_fit_score: vexumFitScore
                                         }
                                     }),
                                 });
