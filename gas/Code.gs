@@ -1339,7 +1339,7 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
   var linkText = '';
   if (finalLinks && Array.isArray(finalLinks)) {
     for (var j = 0; j < finalLinks.length; j++) {
-      linkText += '• <' + finalLinks[j].url + '|' + finalLinks[j].label + '>\n';
+      linkText += '*' + finalLinks[j].label + '*\n```' + finalLinks[j].url + '```\n';
     }
   }
 
