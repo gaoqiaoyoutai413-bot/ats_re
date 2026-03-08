@@ -1506,6 +1506,43 @@ function getTeams() {
   return teams;
 }
 
+/**
+ * テスト用：Teamsシートの内容を確認し、リーダーにテストDMを送信する
+ * GASエディタでこの関数を選択 → ▶ 実行 → ログ（Ctrl+Enter）で確認
+ */
+function testTeamsDM() {
+  var teams = getTeams();
+  Logger.log('=== Teamsシートの内容 ===');
+  Logger.log('チーム数: ' + teams.length);
+  for (var i = 0; i < teams.length; i++) {
+    Logger.log('  [' + i + '] name="' + teams[i].name + '" slackId="' + teams[i].slackId + '" (長さ:' + teams[i].slackId.length + ')');
+  }
+
+  if (teams.length === 0) {
+    Logger.log('❌ Teamsシートが空です。シート名が "Teams" であること、1行目がヘッダーであることを確認してください。');
+    return;
+  }
+
+  // slackIdが入っている最初のチームにテストDM送信
+  for (var j = 0; j < teams.length; j++) {
+    if (teams[j].slackId && teams[j].slackId.length > 0) {
+      Logger.log('📤 テストDM送信中: ' + teams[j].name + ' → ' + teams[j].slackId);
+      var result = sendSlackRequest('chat.postMessage', {
+        channel: teams[j].slackId,
+        text: '🔧 テスト通知です。' + teams[j].name + ' のリーダーへの配属通知が正常に届くか確認しています。'
+      });
+      Logger.log('📨 Slack応答: ' + JSON.stringify(result));
+      if (result.ok) {
+        Logger.log('✅ 送信成功！');
+      } else {
+        Logger.log('❌ 送信失敗: ' + (result.error || JSON.stringify(result)));
+      }
+      return;
+    }
+  }
+  Logger.log('❌ leader_slack_id が入力されているチームが見つかりません。スプレッドシートのTeamsシートを確認してください。');
+}
+
 // ─────────────────────────────────────────────────────────────
 // 最終面接結果 Slackモーダルインタラクション＆1時間後通知
 // ─────────────────────────────────────────────────────────────
@@ -1726,8 +1763,7 @@ function processEvaluationSubmission(payload) {
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][idCol]) === String(applicantId)) {
       applicantName = data[i][headers.indexOf('name')];
-      // TODO: テスト完了後にコメントを外してステータス自動変更を有効にする
-      // if (statusCol > -1) sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
+      if (statusCol > -1) sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
       sheet.getRange(i + 1, teamCol + 1).setValue(teamName);
       if (notesCol > -1) {
         var existingNotes = data[i][notesCol] || '';
@@ -1748,8 +1784,8 @@ function processEvaluationSubmission(payload) {
     });
   }
 
-  // チームリーダーにDM通知
-  if (teamName) {
+  // チームリーダーにDM通知（採用の場合のみ）
+  if (teamName && newStatus === '社員情報登録中') {
     var teams = getTeams();
     for (var t = 0; t < teams.length; t++) {
       if (teams[t].name === teamName && teams[t].slackId) {
