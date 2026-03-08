@@ -1477,6 +1477,38 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
 // 最終面接結果 Slackモーダルインタラクション＆1時間後通知
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * テスト用：GASエディタから直接実行して、Slackに「合否入力ボタン」の通知を送信する
+ * 実行方法：GASエディタで この関数を選択 → ▶ 実行
+ */
+function testFinalInterviewNotification() {
+  var channel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!channel) {
+    Logger.log('❌ SLACK_FINAL_INTERVIEW_CHANNEL が設定されていません');
+    return;
+  }
+
+  // スプレッドシートから最初の応募者を取得してテスト
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var nameCol = headers.indexOf('name');
+
+  var testApplicant;
+  if (data.length > 1) {
+    testApplicant = { id: data[1][idCol], name: data[1][nameCol] };
+    Logger.log('📋 スプレッドシートの1人目の応募者を使用: ' + testApplicant.name);
+  } else {
+    testApplicant = { id: 'TEST-001', name: 'テスト太郎' };
+    Logger.log('📋 ダミーデータを使用: ' + testApplicant.name);
+  }
+
+  Logger.log('📤 Slack通知を送信中...');
+  sendFinalNotification(testApplicant, channel);
+  Logger.log('✅ 送信完了！Slackのチャンネルを確認してください。ボタンを押すとモーダルが開きます。');
+}
+
 // トリガーで定期実行する関数（15分や30分おきに実行）
 function cronCheckFinalInterviews() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
