@@ -84,6 +84,8 @@ function handleAction(action, params) {
         return jsonResponse(startOnboarding(params.applicant_id, params.admin_email, params.admin_slack_id));
       case 'send_rejection_email':
         return jsonResponse(sendRejectionEmail(params.applicant_id));
+      case 'notify_final_interview':
+        return jsonResponse(notifyFinalInterview(params.applicant_id, params.final_links, params.channel_id));
       case 'debug':
         return jsonResponse(debugInfo(params.assignee_email));
       case 'debug_kpi':
@@ -1288,6 +1290,165 @@ function notifyAccountant(data, adminSlackId) {
     return result.ok;
   } catch (error) {
     return false;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// 最終面接調整中 Slack通知
+// ─────────────────────────────────────────────────────────────
+function notifyFinalInterview(applicantId, finalLinks, channelId) {
+  var slackChannel = channelId || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!slackChannel) return { success: false, error: 'Slack通知チャンネルが設定されていません。SLACK_FINAL_INTERVIEW_CHANNEL を設定してください。' };
+
+  // 応募者データ取得
+  var applicants = getApplicants();
+  var applicant = null;
+  for (var i = 0; i < applicants.length; i++) {
+    if (String(applicants[i].id).trim() === String(applicantId).trim()) {
+      applicant = applicants[i];
+      break;
+    }
+  }
+  if (!applicant) return { success: false, error: '応募者が見つかりません: ' + applicantId };
+
+  // スコア表示用ヘルパー（★で表示）
+  function starRating(score) {
+    var s = parseInt(score) || 0;
+    if (s === 0) return '未採点';
+    var stars = '';
+    for (var i = 0; i < 5; i++) stars += (i < s ? '★' : '☆');
+    return stars + ' (' + s + '/5)';
+  }
+
+  // 属性パース
+  var attrs = '';
+  try {
+    var parsed = JSON.parse(applicant.attributes || '[]');
+    attrs = Array.isArray(parsed) ? parsed.join(', ') : (applicant.attributes || '未設定');
+  } catch (e) {
+    attrs = applicant.attributes || '未設定';
+  }
+
+  // 評価コメントを短縮（Slackでは長すぎないように最大100文字）
+  function truncate(text, max) {
+    if (!text) return '未入力';
+    return text.length > max ? text.substring(0, max) + '...' : text;
+  }
+
+  // リンクセクション構築
+  var linkText = '';
+  if (finalLinks && Array.isArray(finalLinks)) {
+    for (var j = 0; j < finalLinks.length; j++) {
+      linkText += '• <' + finalLinks[j].url + '|' + finalLinks[j].label + '>\n';
+    }
+  }
+
+  var blocks = [
+    {
+      type: 'header',
+      text: { type: 'plain_text', text: '🎯 【最終面接調整依頼】媒体で最終面接リンクを送信してください', emoji: true }
+    },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '以下の応募者が1次面接を通過しました。\n*応募媒体経由で最終面接の日程調整リンクを送信してください。*' }
+    },
+    { type: 'divider' },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*👤 氏名*\n' + (applicant.name || '-') },
+        { type: 'mrkdwn', text: '*🎓 大学・学年*\n' + (applicant.grade || '-') }
+      ]
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*📧 メール*\n' + (applicant.email || '-') },
+        { type: 'mrkdwn', text: '*📱 電話*\n' + (applicant.phone || '-') }
+      ]
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*🌏 地域*\n' + (applicant.region || '-') },
+        { type: 'mrkdwn', text: '*📢 採用媒体*\n' + (applicant.recruiting_channel || '-') }
+      ]
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*🏷️ 属性*\n' + attrs },
+        { type: 'mrkdwn', text: '*🎓 卒業予定*\n' + (applicant.graduate_year || '-') }
+      ]
+    },
+    { type: 'divider' },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*📊 1次面接 評価スコア*' }
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*原動力・主体性*\n' + starRating(applicant.motivation_score) },
+        { type: 'mrkdwn', text: '*グリット力*\n' + starRating(applicant.grit_score) }
+      ]
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*クライアントワーク適性*\n' + starRating(applicant.client_aptitude_score) },
+        { type: 'mrkdwn', text: '*地頭・AI感度*\n' + starRating(applicant.intelligence_ai_score) }
+      ]
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: '*VEXUM適正*\n' + starRating(applicant.vexum_fit_score) }
+      ]
+    },
+    { type: 'divider' },
+    {
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*📝 評価コメント要約*\n'
+        + '• *原動力:* ' + truncate(applicant.motivation, 100) + '\n'
+        + '• *グリット:* ' + truncate(applicant.grit, 100) + '\n'
+        + '• *クライアント適性:* ' + truncate(applicant.client_aptitude, 100) + '\n'
+        + '• *地頭・AI:* ' + truncate(applicant.intelligence_ai, 100) + '\n'
+        + '• *VEXUM適正:* ' + truncate(applicant.vexum_fit, 100)
+      }
+    }
+  ];
+
+  // 備考があれば追加
+  if (applicant.notes) {
+    blocks.push({
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*💬 備考*\n' + truncate(applicant.notes, 200) }
+    });
+  }
+
+  // 最終面接リンク
+  if (linkText) {
+    blocks.push({ type: 'divider' });
+    blocks.push({
+      type: 'section',
+      text: { type: 'mrkdwn', text: '*🔗 最終面接調整リンク*\n以下のリンクを応募者に送信してください:\n\n' + linkText }
+    });
+  }
+
+  var fallbackText = '【最終面接調整依頼】' + (applicant.name || '') + '（' + (applicant.recruiting_channel || '') + '）';
+
+  try {
+    var result = sendSlackRequest('chat.postMessage', {
+      channel: slackChannel,
+      text: fallbackText,
+      blocks: blocks
+    });
+    Logger.log('[notifyFinalInterview] Slack result: ' + JSON.stringify(result));
+    return { success: result.ok, channel: slackChannel };
+  } catch (error) {
+    Logger.log('[notifyFinalInterview] Error: ' + error.toString());
+    return { success: false, error: error.toString() };
   }
 }
 

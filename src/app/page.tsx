@@ -726,6 +726,11 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                         onClick={async () => {
                             let shouldOnboard = false;
                             let shouldReject = false;
+                            let shouldNotifyFinal = false;
+
+                            if (status === '最終面接調整中' && applicant.status !== '最終面接調整中') {
+                                shouldNotifyFinal = true;
+                            }
 
                             if (status === '社員情報登録中' && applicant.status !== '社員情報登録中') {
                                 if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
@@ -778,7 +783,46 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                     return;
                                 }
 
-                                if (shouldOnboard) {
+                                if (shouldNotifyFinal) {
+                                    // 最終面接リンクを生成してSlack通知
+                                    const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+                                    const interviewers = [
+                                        { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
+                                        { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
+                                        { label: '担当者C', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? '' },
+                                        { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
+                                        { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
+                                        { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
+                                    ].filter(i => i.email);
+
+                                    const regionStr = editRegion || applicant.region || '';
+                                    const isTargetRegion = regionStr.includes('北海道') || regionStr.includes('東北') || regionStr.includes('関東');
+                                    const filteredInterviewers = interviewers.filter(({ label }) => {
+                                        if (isTargetRegion) return label === '担当者A' || label === '担当者B';
+                                        return label !== '担当者A' && label !== '担当者B';
+                                    });
+
+                                    const finalLinks = filteredInterviewers.map(({ label, email }) => ({
+                                        label: `${label} (${email.split('@')[0]})`,
+                                        url: `${baseUrl}/schedule/final?interviewer_email=${encodeURIComponent(email)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(editName || applicant.name)}&email=${encodeURIComponent(editEmail || applicant.email)}`
+                                    }));
+
+                                    const notifyRes = await fetch('/api/gas', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({
+                                            action: 'notify_final_interview',
+                                            applicant_id: applicant.id,
+                                            final_links: finalLinks
+                                        }),
+                                    });
+                                    const notifyResult = await notifyRes.json();
+                                    if (notifyResult.success) {
+                                        alert('保存完了！Slackに最終面接調整の通知を送信しました。');
+                                    } else {
+                                        alert('保存は完了しましたが、Slack通知に失敗しました: ' + (notifyResult.error || ''));
+                                    }
+                                } else if (shouldOnboard) {
                                     // 保存成功後、オンボーディングを実行
                                     alert('続けてオンボーディング処理を開始します...');
                                     const obs = await fetch('/api/gas', {
