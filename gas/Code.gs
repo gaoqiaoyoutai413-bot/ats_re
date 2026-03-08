@@ -804,7 +804,6 @@ function setup() {
     'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel', 'status', 'assignee_email', 'interview_date', 'meet_url', 'event_id',
     'motivation', 'grit', 'client_aptitude', 'intelligence_ai', 'vexum_fit', 'attributes', 'notes',
     'university', 'graduate_year', 'grade',
-    'motivation_score', 'grit_score', 'client_aptitude_score', 'intelligence_ai_score', 'vexum_fit_score',
     'final_assignee_email', 'final_interview_date', 'final_meet_url', 'final_event_id'
   ];
 
