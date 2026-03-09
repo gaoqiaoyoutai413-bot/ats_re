@@ -138,6 +138,21 @@ function formatDateMMDD(iso: string | undefined) {
     return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// 面接日時が過去なのにステータスが「待ち」のままか判定
+function isInterviewOverdue(a: Applicant): boolean {
+    const now = new Date();
+    if (a.status === '1次面接待ち' && a.interview_date) {
+        const d = new Date(a.interview_date);
+        // 面接時間 + 1時間経過していたら「過ぎている」と判定
+        return !isNaN(d.getTime()) && (now.getTime() - d.getTime()) > 60 * 60 * 1000;
+    }
+    if (a.status === '最終面接待ち' && a.final_interview_date) {
+        const d = new Date(a.final_interview_date);
+        return !isNaN(d.getTime()) && (now.getTime() - d.getTime()) > 60 * 60 * 1000;
+    }
+    return false;
+}
+
 // ─── KPI カード ───────────────────────────────────────────
 function KpiCard({ icon, label, value, badge, color }: { icon: React.ReactNode; label: string; value: string | number; badge?: string; color: string }) {
     return (
@@ -817,10 +832,11 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                         }),
                                     });
                                     const notifyResult = await notifyRes.json();
+                                    console.log('[notifyFinal] result:', notifyResult);
                                     if (notifyResult.success) {
                                         alert('保存完了！Slackに最終面接調整の通知を送信しました。');
                                     } else {
-                                        alert('保存は完了しましたが、Slack通知に失敗しました: ' + (notifyResult.error || ''));
+                                        alert('保存は完了しましたが、Slack通知に失敗しました:\n' + JSON.stringify(notifyResult, null, 2));
                                     }
                                 } else if (shouldOnboard) {
                                     // 保存成功後、オンボーディングを実行
@@ -934,7 +950,7 @@ function KanbanBoard({ applicants, onSelect, phase }: { applicants: Applicant[];
                                     <div
                                         key={a.id}
                                         onClick={() => onSelect(a)}
-                                        className={`bg-white border border-gray-100 p-4 rounded-2xl shadow-sm hover:shadow-md transition-all cursor-pointer group hover:-translate-y-1 relative overflow-hidden ${isClosed ? 'opacity-60 -[0.3]' : ''}`}
+                                        className={`bg-white border p-4 rounded-2xl shadow-sm hover:shadow-md transition-all cursor-pointer group hover:-translate-y-1 relative overflow-hidden ${isClosed ? 'opacity-60 -[0.3]' : ''} ${isInterviewOverdue(a) ? 'border-red-400 ring-2 ring-red-200' : 'border-gray-100'}`}
                                     >
                                         {/* ステータスバー */}
                                         <div className={`absolute top-0 left-0 w-1 h-full ${cfg?.color.split(' ')[0]}`} />
@@ -955,6 +971,14 @@ function KanbanBoard({ applicants, onSelect, phase }: { applicants: Applicant[];
                                                 </span>
                                             )}
                                         </div>
+
+                                        {/* 面接過ぎアラート */}
+                                        {isInterviewOverdue(a) && (
+                                            <span className="absolute top-2 right-2 flex items-center gap-1 bg-red-50 text-red-600 text-[8px] font-bold px-1.5 py-0.5 rounded-full border border-red-200">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                                                要対応
+                                            </span>
+                                        )}
 
                                         {/* メタ情報 */}
                                         <div className="space-y-2 mt-4">
@@ -1026,7 +1050,7 @@ function ApplicantTable({ applicants, onSelect, onStatusChange }: {
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                     {applicants.map((a) => (
-                        <tr key={a.id} className="group hover:bg-gray-50/50 transition-colors">
+                        <tr key={a.id} className={`group hover:bg-gray-50/50 transition-colors ${isInterviewOverdue(a) ? 'bg-red-50/50 ring-2 ring-inset ring-red-300 rounded-lg' : ''}`}>
                             {/* 応募日 */}
                             <td className="py-4 px-3">
                                 <span className="text-[10px] font-bold text-gray-400 font-mono">
@@ -1056,16 +1080,24 @@ function ApplicantTable({ applicants, onSelect, onStatusChange }: {
 
                             {/* ステータス（インライン変更） */}
                             <td className="py-4 px-3">
-                                <select
-                                    value={a.status}
-                                    onChange={(e) => onStatusChange(a.id, e.target.value)}
-                                    onClick={(e) => e.stopPropagation()}
-                                    className={`text-xs font-bold px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-pointer hover:shadow hover:scale-[1.02] transition-all focus:ring-2 focus:ring-blue-500/20 focus:outline-none ${getStatusStyle(a.status)}`}
-                                >
-                                    {getSelectableStatuses(a.status).map(s => (
-                                        <option key={s} value={s}>{s}</option>
-                                    ))}
-                                </select>
+                                <div className="flex items-center gap-1.5">
+                                    <select
+                                        value={a.status}
+                                        onChange={(e) => onStatusChange(a.id, e.target.value)}
+                                        onClick={(e) => e.stopPropagation()}
+                                        className={`text-xs font-bold px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-pointer hover:shadow hover:scale-[1.02] transition-all focus:ring-2 focus:ring-blue-500/20 focus:outline-none ${getStatusStyle(a.status)}`}
+                                    >
+                                        {getSelectableStatuses(a.status).map(s => (
+                                            <option key={s} value={s}>{s}</option>
+                                        ))}
+                                    </select>
+                                    {isInterviewOverdue(a) && (
+                                        <span className="flex items-center gap-1 bg-red-50 text-red-600 text-[8px] font-bold px-1.5 py-0.5 rounded-full border border-red-200 whitespace-nowrap">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                                            要対応
+                                        </span>
+                                    )}
+                                </div>
                             </td>
 
                             {/* 採用媒体 */}
@@ -1236,10 +1268,11 @@ export default function DashboardPage() {
                     }),
                 });
                 const notifyResult = await notifyRes.json();
+                console.log('[notifyFinal inline] result:', notifyResult);
                 if (notifyResult.success) {
                     alert('Slackに最終面接調整の通知を送信しました！');
                 } else {
-                    alert('ステータスは更新しましたが、Slack通知に失敗しました: ' + (notifyResult.error || ''));
+                    alert('ステータスは更新しましたが、Slack通知に失敗しました:\n' + JSON.stringify(notifyResult, null, 2));
                 }
             } else if (shouldOnboard) {
                 // 保存成功後、オンボーディングを実行
