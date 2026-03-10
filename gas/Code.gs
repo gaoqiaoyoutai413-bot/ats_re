@@ -1802,6 +1802,12 @@ function processEvaluationSubmission(payload) {
     }
   }
 
+  // 不合格の場合はお祈りメールを送信
+  if (newStatus === '1次不合格' || newStatus === '最終不合格') {
+    var emailResult = sendRejectionEmail(applicantId);
+    Logger.log('[processEvaluation] Rejection email sent: ' + JSON.stringify(emailResult));
+  }
+
   return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
 }
 
