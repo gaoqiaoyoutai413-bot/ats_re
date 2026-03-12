@@ -138,6 +138,42 @@ function formatDateMMDD(iso: string | undefined) {
     return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+const FINAL_INTERVIEWERS = [
+    { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
+    { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
+    { label: '担当者C', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? '' },
+    { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
+    { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
+    { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
+].filter(i => i.email);
+
+function isEastRegion(region: string) {
+    return ['北海道', '東北', '関東'].some(area => region.includes(area));
+}
+
+function getFinalInterviewersByRegion(region: string) {
+    const eastRegion = isEastRegion(region || '');
+    return FINAL_INTERVIEWERS.filter(({ label }) => {
+        if (eastRegion) return label === '担当者A' || label === '担当者B';
+        return label !== '担当者A' && label !== '担当者B';
+    });
+}
+
+function buildFinalScheduleLink(baseUrl: string, applicant: Pick<Applicant, 'id' | 'name' | 'email'>, interviewers: { label: string; email: string }[], region: string) {
+    if (!interviewers.length) return null;
+
+    const areaLabel = isEastRegion(region || '') ? '北海道・東北・関東エリア' : 'その他エリア';
+    const interviewerEmails = interviewers.map(({ email }) => email).join(',');
+    const interviewerNames = interviewers.map(({ email }) => email.split('@')[0]).join(' / ');
+    const url = `${baseUrl}/schedule/final?interviewer_emails=${encodeURIComponent(interviewerEmails)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(applicant.name)}&email=${encodeURIComponent(applicant.email)}`;
+
+    return {
+        label: `${areaLabel} (${interviewerNames})`,
+        url,
+        areaLabel,
+    };
+}
+
 // 面接日時が過去なのにステータスが「待ち」のままか判定
 function isInterviewOverdue(a: Applicant): boolean {
     const now = new Date();
@@ -669,39 +705,30 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                 <HelpButton helpKey="finalLink" />
                             </div>
                             <div className="space-y-2">
-                                {[
-                                    { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
-                                    { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
-                                    { label: '担当者C', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? '' },
-                                    { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
-                                    { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
-                                    { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
-                                ].filter(({ label }) => {
-                                    const regionStr = applicant.region || '';
-                                    const isTargetRegion = regionStr.includes('北海道') || regionStr.includes('東北') || regionStr.includes('関東');
-
-                                    if (isTargetRegion) {
-                                        return label === '担当者A' || label === '担当者B';
-                                    } else {
-                                        return label !== '担当者A' && label !== '担当者B';
-                                    }
-                                }).map(({ label, email }) => {
-                                    if (!email) return null;
+                                {(() => {
                                     const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-                                    const link = `${baseUrl}/schedule/final?interviewer_email=${encodeURIComponent(email)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(applicant.name)}&email=${encodeURIComponent(applicant.email)}`;
+                                    const interviewers = getFinalInterviewersByRegion(applicant.region || '');
+                                    const finalLink = buildFinalScheduleLink(baseUrl, applicant, interviewers, applicant.region || '');
+                                    const monthlyTotal = interviewers.reduce((sum, { email }) => sum + (finalInterviewerStats[email] || 0), 0);
+
+                                    if (!finalLink) return null;
+
                                     return (
-                                        <div key={label} className="bg-rose-50 border border-rose-100 rounded-xl p-3">
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex flex-col">
-                                                    <p className="text-[10px] font-bold text-rose-600">{label}: {email.split('@')[0]}</p>
+                                        <div className="bg-rose-50 border border-rose-100 rounded-xl p-3">
+                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="flex flex-col min-w-0">
+                                                    <p className="text-[10px] font-bold text-rose-600">{finalLink.areaLabel}</p>
+                                                    <p className="text-[10px] text-rose-500 font-medium truncate">
+                                                        {interviewers.map(({ email }) => email.split('@')[0]).join(' / ')}
+                                                    </p>
                                                     <p className="text-[8px] text-rose-400 font-bold tracking-wide mt-0.5 opacity-80">
-                                                        過去1ヶ月の面接回数: {finalInterviewerStats[email] || 0}回
+                                                        過去1ヶ月の面接回数合計: {monthlyTotal}回
                                                     </p>
                                                 </div>
                                                 <button
                                                     onClick={() => {
-                                                        navigator.clipboard.writeText(link);
-                                                        alert(`${label}のリンクをコピーしました！`);
+                                                        navigator.clipboard.writeText(finalLink.url);
+                                                        alert(`${finalLink.areaLabel}のリンクをコピーしました！`);
                                                     }}
                                                     className="text-[10px] font-bold bg-rose-600 text-white px-2.5 py-1 rounded-lg hover:bg-rose-700 transition-colors"
                                                 >
@@ -710,7 +737,7 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                             </div>
                                         </div>
                                     );
-                                })}
+                                })()}
                             </div>
                         </section>
                     )}
@@ -801,26 +828,14 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                 if (shouldNotifyFinal) {
                                     // 最終面接リンクを生成してSlack通知
                                     const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-                                    const interviewers = [
-                                        { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
-                                        { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
-                                        { label: '担当者C', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? '' },
-                                        { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
-                                        { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
-                                        { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
-                                    ].filter(i => i.email);
-
                                     const regionStr = editRegion || applicant.region || '';
-                                    const isTargetRegion = regionStr.includes('北海道') || regionStr.includes('東北') || regionStr.includes('関東');
-                                    const filteredInterviewers = interviewers.filter(({ label }) => {
-                                        if (isTargetRegion) return label === '担当者A' || label === '担当者B';
-                                        return label !== '担当者A' && label !== '担当者B';
-                                    });
-
-                                    const finalLinks = filteredInterviewers.map(({ label, email }) => ({
-                                        label: `${label} (${email.split('@')[0]})`,
-                                        url: `${baseUrl}/schedule/final?interviewer_email=${encodeURIComponent(email)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(editName || applicant.name)}&email=${encodeURIComponent(editEmail || applicant.email)}`
-                                    }));
+                                    const finalInterviewers = getFinalInterviewersByRegion(regionStr);
+                                    const finalLink = buildFinalScheduleLink(baseUrl, {
+                                        id: applicant.id,
+                                        name: editName || applicant.name,
+                                        email: editEmail || applicant.email,
+                                    }, finalInterviewers, regionStr);
+                                    const finalLinks = finalLink ? [finalLink] : [];
 
                                     const notifyRes = await fetch('/api/gas', {
                                         method: 'POST',
@@ -1237,26 +1252,10 @@ export default function DashboardPage() {
 
             if (shouldNotifyFinal) {
                 const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-                const interviewers = [
-                    { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
-                    { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
-                    { label: '担当者C', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? '' },
-                    { label: '担当者D', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? '' },
-                    { label: '担当者E', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? '' },
-                    { label: '担当者F', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? '' },
-                ].filter(i => i.email);
-
                 const regionStr = applicant.region || '';
-                const isTargetRegion = regionStr.includes('北海道') || regionStr.includes('東北') || regionStr.includes('関東');
-                const filteredInterviewers = interviewers.filter(({ label }) => {
-                    if (isTargetRegion) return label === '担当者A' || label === '担当者B';
-                    return label !== '担当者A' && label !== '担当者B';
-                });
-
-                const finalLinks = filteredInterviewers.map(({ label, email }) => ({
-                    label: `${label} (${email.split('@')[0]})`,
-                    url: `${baseUrl}/schedule/final?interviewer_email=${encodeURIComponent(email)}&applicant_id=${encodeURIComponent(applicant.id)}&name=${encodeURIComponent(applicant.name)}&email=${encodeURIComponent(applicant.email)}`
-                }));
+                const finalInterviewers = getFinalInterviewersByRegion(regionStr);
+                const finalLink = buildFinalScheduleLink(baseUrl, applicant, finalInterviewers, regionStr);
+                const finalLinks = finalLink ? [finalLink] : [];
 
                 const notifyRes = await fetch('/api/gas', {
                     method: 'POST',

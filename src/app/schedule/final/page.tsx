@@ -1,15 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-    ChevronLeft, ChevronRight, Clock, Video,
-    CheckCircle2, Calendar, User, X, Star, Copy, Check, Globe, Youtube, Music2
+    Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy,
+    Globe, Music2, Star, User, Video, X
 } from 'lucide-react';
 
-// ─────────────────────────────────────────────────────────
-// ヘルパー
-// ─────────────────────────────────────────────────────────
 function getYouTubeEmbedUrl(url: string) {
     if (!url) return "https://www.youtube.com/embed/jfKfPfyJRdk?autoplay=0&mute=1";
     const m1 = url.match(/youtu\.be\/([a-zA-Z0-9_-]+)/);
@@ -18,22 +15,21 @@ function getYouTubeEmbedUrl(url: string) {
     if (m2) return `https://www.youtube.com/embed/${m2[1]}?autoplay=0&mute=1`;
     return url;
 }
-// ─────────────────────────────────────────────────────────
-// 定数・型定義
-// ─────────────────────────────────────────────────────────
-const SLOT_DURATION = 30; // 分
-const PADDING_DURATION = 15; // 分
+
+const SLOT_DURATION = 30;
+const PADDING_DURATION = 15;
 
 const TIME_SLOTS: { h: number, m: number }[] = [];
 for (let h = 9; h <= 21; h++) {
-    for (let m of [0, 15, 30, 45]) {
-        if (h === 21 && m > 30) continue; // 21:30が最終受付 (22:00終了)
+    for (const m of [0, 15, 30, 45]) {
+        if (h === 21 && m > 30) continue;
         TIME_SLOTS.push({ h, m });
     }
 }
 
 type BusySlot = { start: string; end: string };
 type BookingStep = 'calendar' | 'confirm' | 'done' | 'error';
+type SelectedSlot = { iso: string; email: string };
 
 function formatJa(date: Date, fmt: 'date' | 'time' | 'full' | 'weekday') {
     const y = date.getFullYear();
@@ -54,7 +50,6 @@ function addDays(date: Date, n: number) {
     return d;
 }
 
-/** DateをJSTオフセット付き文字列に変換 (e.g. 2026-03-03T10:00:00+09:00) */
 function toJSTString(date: Date): string {
     const y = date.getFullYear();
     const mo = String(date.getMonth() + 1).padStart(2, '0');
@@ -77,31 +72,35 @@ function isPastSlot(slotStartMs: number): boolean {
     return slotStartMs <= Date.now() + 2 * 60 * 60 * 1000;
 }
 
-// ─────────────────────────────────────────────────────────
-// メインページ（Suspenseの内側）
-// ─────────────────────────────────────────────────────────
 function FinalSchedulePage() {
     const searchParams = useSearchParams();
-
-    // URLパラメータで応募者情報と担当者を特定
     const applicantId = searchParams.get('applicant_id') ?? '';
     const applicantName = searchParams.get('name') ?? '';
     const applicantEmail = searchParams.get('email') ?? '';
-    // 担当者メールはURLパラメータから直接受け取る（ビルド時固定の env では動的切替不可）
-    const interviewerEmail = searchParams.get('interviewer_email') ?? '';
+    const interviewerEmailsParam = searchParams.get('interviewer_emails') ?? '';
+    const legacyInterviewerEmail = searchParams.get('interviewer_email') ?? '';
 
+    const interviewers = useMemo(() => {
+        const parsed = interviewerEmailsParam
+            .split(',')
+            .map(email => email.trim())
+            .filter(Boolean);
+        if (parsed.length > 0) return parsed;
+        return legacyInterviewerEmail ? [legacyInterviewerEmail] : [];
+    }, [interviewerEmailsParam, legacyInterviewerEmail]);
 
     const [weekOffset, setWeekOffset] = useState(0);
-    const [busySlots, setBusySlots] = useState<BusySlot[]>([]);
+    const [busyByInterviewer, setBusyByInterviewer] = useState<Record<string, BusySlot[]>>({});
+    const [interviewerStats, setInterviewerStats] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(false);
-    const [selectedIso, setSelectedIso] = useState<string | null>(null);
+    const [selectedHourIso, setSelectedHourIso] = useState<string | null>(null);
+    const [selectedSlot, setSelectedSlot] = useState<SelectedSlot | null>(null);
     const [step, setStep] = useState<BookingStep>('calendar');
     const [meetUrl, setMeetUrl] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
     const [booking, setBooking] = useState(false);
     const [copied, setCopied] = useState(false);
 
-    // 週の開始日（月曜日起点）
     const getWeekStart = useCallback(() => {
         const now = new Date();
         const day = now.getDay();
@@ -116,44 +115,77 @@ function FinalSchedulePage() {
     const weekEnd = addDays(weekStart, 6);
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
-    // FreeBusyデータ取得
     const fetchBusy = useCallback(async () => {
-        if (!interviewerEmail) return;
+        if (interviewers.length === 0) return;
         setLoading(true);
-        setSelectedIso(null);
+        setSelectedHourIso(null);
+        setSelectedSlot(null);
         try {
             const res = await fetch('/api/gas', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'get_slots',
-                    emails: [interviewerEmail],
+                    emails: interviewers,
                     timeMin: weekStart.toISOString(),
                     timeMax: addDays(weekEnd, 1).toISOString(),
                 }),
             });
             const data = await res.json();
-            if (data.busySlots && data.busySlots[interviewerEmail]) {
-                setBusySlots(data.busySlots[interviewerEmail]);
-            } else {
-                setBusySlots([]);
-            }
+            setBusyByInterviewer(data.busySlots || {});
+            setInterviewerStats(data.stats || {});
         } catch (e) {
             console.error('FreeBusy取得失敗', e);
         } finally {
             setLoading(false);
         }
-    }, [weekStart.toISOString(), interviewerEmail]);
+    }, [interviewers, weekStart.toISOString()]);
 
     useEffect(() => { fetchBusy(); }, [fetchBusy]);
 
-    // 予約確定
+    const availabilityForSelected = useCallback((iso: string): Record<string, boolean> => {
+        const result: Record<string, boolean> = {};
+        const slotStartMs = new Date(iso).getTime();
+        const checkStartMs = slotStartMs - PADDING_DURATION * 60000;
+        const checkEndMs = slotStartMs + SLOT_DURATION * 60000 + PADDING_DURATION * 60000;
+        interviewers.forEach(email => {
+            const busy = busyByInterviewer[email] || [];
+            result[email] = !isSlotBusy(checkStartMs, checkEndMs, busy);
+        });
+        return result;
+    }, [interviewers, busyByInterviewer]);
+
+    const handleHourClick = (iso: string) => {
+        if (isPastSlot(new Date(iso).getTime())) return;
+        const availability = availabilityForSelected(iso);
+        const availableEmails = Object.entries(availability).filter(([_, ok]) => ok).map(([email]) => email);
+        if (availableEmails.length === 0) return;
+
+        let selectedEmail = availableEmails[0];
+        let minCount = Infinity;
+        availableEmails.forEach(email => {
+            const count = interviewerStats[email] || 0;
+            if (count < minCount) {
+                minCount = count;
+                selectedEmail = email;
+            }
+        });
+
+        setSelectedHourIso(iso);
+        setSelectedSlot({ iso, email: selectedEmail });
+    };
+
+    const handleSelectInterviewer = (email: string) => {
+        if (!selectedHourIso) return;
+        setSelectedSlot({ iso: selectedHourIso, email });
+    };
+
     const handleBook = async () => {
-        if (!selectedIso) return;
+        if (!selectedSlot) return;
         setBooking(true);
         try {
-            const startTime = toJSTString(new Date(selectedIso));
-            const endDate = new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000);
+            const startTime = toJSTString(new Date(selectedSlot.iso));
+            const endDate = new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000);
             const endTime = toJSTString(endDate);
             const res = await fetch('/api/gas', {
                 method: 'POST',
@@ -162,7 +194,7 @@ function FinalSchedulePage() {
                     action: 'book_event',
                     interview_type: 'final',
                     applicant_id: applicantId,
-                    assignee_email: interviewerEmail,
+                    assignee_email: selectedSlot.email,
                     startTime,
                     endTime,
                     applicant_info: { name: applicantName, email: applicantEmail },
@@ -181,30 +213,25 @@ function FinalSchedulePage() {
         }
     };
 
-    // ─── 担当者未設定エラー ──────────────────────────────────
-    if (!interviewerEmail) {
+    if (interviewers.length === 0) {
         return (
             <div className="min-h-screen bg-gradient-to-br from-[#7C3AED] to-[#4C1D95] relative overflow-hidden flex items-center justify-center p-6">
-
                 <div className="bg-white rounded-3xl p-10 max-w-md w-full text-center relative z-10 shadow-2xl">
                     <p className="text-4xl mb-4">⚠️</p>
                     <h2 className="text-xl font-bold text-gray-900 mb-3">設定エラー</h2>
                     <p className="text-gray-500 text-sm">
-                        URLパラメータ <code>interviewer_email</code> に担当者のメールアドレスを指定してください。<br />
-                        例: <code>?interviewer_email=xxx@vexum-ai.com</code>
+                        URLパラメータ <code>interviewer_emails</code> に担当者のメールアドレス一覧を指定してください。<br />
+                        例: <code>?interviewer_emails=a@vexum-ai.com,b@vexum-ai.com</code>
                     </p>
                 </div>
             </div>
         );
     }
 
-    // ─── 完了画面 ─────────────────────────────────────────
     if (step === 'done') {
         return (
             <div className="min-h-screen bg-gradient-to-br from-violet-600 via-violet-700 to-indigo-900 flex items-center justify-center p-6 lg:p-12">
                 <div className="max-w-[1400px] w-full flex flex-col lg:flex-row items-stretch justify-center gap-10 lg:gap-16 transition-all">
-
-                    {/* 左カラム：面接情報（独立した白いカード） */}
                     <div className="bg-white rounded-3xl shadow-2xl p-8 lg:p-10 lg:w-[420px] shrink-0 flex flex-col justify-center text-center lg:text-left self-center h-fit border border-gray-100">
                         <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center text-center mx-auto lg:mx-0 mb-6 shrink-0">
                             <CheckCircle2 className="w-10 h-10 text-green-500" />
@@ -218,8 +245,8 @@ function FinalSchedulePage() {
                                 <div className="flex flex-col">
                                     <span className="text-[10px] text-gray-500 mb-0.5">予約日時</span>
                                     <span>
-                                        {selectedIso ? formatJa(new Date(selectedIso), 'full') : ''}〜
-                                        {selectedIso ? formatJa(new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000), 'time') : ''}
+                                        {selectedSlot ? formatJa(new Date(selectedSlot.iso), 'full') : ''}〜
+                                        {selectedSlot ? formatJa(new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000), 'time') : ''}
                                     </span>
                                 </div>
                             </div>
@@ -227,18 +254,20 @@ function FinalSchedulePage() {
                                 <User className="w-5 h-5 text-gray-400 flex-shrink-0" />
                                 <div className="flex flex-col">
                                     <span className="text-[10px] text-gray-500 mb-0.5">担当者</span>
-                                    <span className="font-medium text-gray-900">{typeof interviewerEmail !== 'undefined' ? interviewerEmail : ''}</span>
+                                    <span className="font-medium text-gray-900">{selectedSlot?.email}</span>
                                 </div>
                             </div>
                         </div>
 
                         {meetUrl && (
-                            <button onClick={() => {
-                                navigator.clipboard.writeText(meetUrl);
-                                setCopied(true);
-                                setTimeout(() => setCopied(false), 3000);
-                            }}
-                                className="flex items-center justify-center gap-2 w-full bg-violet-600 hover:bg-violet-700 shadow-violet-200 text-white py-4 rounded-xl font-bold text-sm transition-colors shadow-lg mb-4">
+                            <button
+                                onClick={() => {
+                                    navigator.clipboard.writeText(meetUrl);
+                                    setCopied(true);
+                                    setTimeout(() => setCopied(false), 3000);
+                                }}
+                                className="flex items-center justify-center gap-2 w-full bg-violet-600 hover:bg-violet-700 shadow-violet-200 text-white py-4 rounded-xl font-bold text-sm transition-colors shadow-lg mb-4"
+                            >
                                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                                 {copied ? 'リンクをコピーしました' : 'Meetのリンクをコピーする'}
                             </button>
@@ -246,10 +275,7 @@ function FinalSchedulePage() {
                         <p className="text-xs text-center lg:text-left text-gray-500 bg-gray-50 p-3 rounded-lg border border-gray-100">当日は上記のMeetリンクからご参加ください</p>
                     </div>
 
-                    {/* 右カラム：新聞 (アイボリーで独立、ヨレヨレな質感・破れエッジ) */}
                     <div className="flex-[1.2] w-full lg:w-[680px] relative" style={{ filter: 'drop-shadow(0px 15px 35px rgba(0,0,0,0.25)) drop-shadow(0px 4px 6px rgba(0,0,0,0.15))' }}>
-
-                        {/* SVG定義：紙の破れ・ヨレ感フィルター */}
                         <svg width="0" height="0" className="absolute pointer-events-none">
                             <filter id="torn-edge" x="-5%" y="-5%" width="110%" height="110%">
                                 <feTurbulence type="fractalNoise" baseFrequency="0.08" numOctaves="4" result="noise" />
@@ -257,22 +283,13 @@ function FinalSchedulePage() {
                             </filter>
                         </svg>
 
-                        {/* 背景としての紙（テクスチャと縁の破れを含める。文字にはかけない） */}
-                        <div
-                            className="absolute inset-0 bg-[#F4F1EA] border border-[#d6cfbe]"
-                            style={{ filter: 'url(#torn-edge)' }}
-                        >
-                            {/* ヨレヨレ・紙の質感オーバーレイ */}
+                        <div className="absolute inset-0 bg-[#F4F1EA] border border-[#d6cfbe]" style={{ filter: 'url(#torn-edge)' }}>
                             <div className="absolute inset-0 pointer-events-none mix-blend-multiply opacity-[0.25]" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 200 200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noiseFilter\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.015 0.05\' numOctaves=\'4\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noiseFilter)\'/%3E%3C/svg%3E")' }}></div>
                             <div className="absolute inset-0 pointer-events-none mix-blend-multiply opacity-[0.35]" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 400 400\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noiseFilter2\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.8\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noiseFilter2)\'/%3E%3C/svg%3E")' }}></div>
                         </div>
 
-                        {/* 新聞コンテンツエリア (テキストが歪まないように別レイヤー) */}
                         <div className="relative z-10 h-full p-8 lg:p-12 text-left flex flex-col justify-center text-gray-900 border border-transparent">
-
-                            {/* ヘッダー部分 */}
                             <div className="flex flex-col items-center justify-center border-b-[3px] border-gray-900 pb-3 mb-6 relative">
-                                {/* ロゴを挿入 */}
                                 <img src="/logo.png" alt="VEXUM Logo" className="h-[28px] md:h-[35px] object-contain grayscale mix-blend-multiply opacity-80 mb-1" />
                                 <h3 className="font-serif text-4xl xl:text-5xl font-black text-gray-900 tracking-tighter uppercase mt-1 text-center">
                                     The VEXUM Times
@@ -284,11 +301,8 @@ function FinalSchedulePage() {
                                 </div>
                             </div>
 
-                            {/* トップ記事＆動画エリア */}
                             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 border-b border-gray-400 pb-6 mb-6">
-                                {/* 左: ビジョンと事業内容 */}
                                 <div className="md:col-span-8 flex flex-col gap-5 md:pr-6 md:border-r border-gray-400">
-                                    {/* 1. ビジョン */}
                                     <div>
                                         <h4 className="font-serif font-black text-2xl xl:text-[26px] leading-[1.3] mb-3 text-gray-900 tracking-tight">
                                             「AI×ベーシックインカム」で<br />すべての人に挑戦の自由を
@@ -298,7 +312,6 @@ function FinalSchedulePage() {
                                         </p>
                                     </div>
 
-                                    {/* 2. 事業内容 & 3. 組織文化 */}
                                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 pt-4 border-t border-gray-300">
                                         <div>
                                             <span className="bg-gray-900 text-[#F4F1EA] px-2 py-[2px] text-[10px] font-sans font-bold uppercase mb-2 inline-block">事業内容</span>
@@ -317,9 +330,7 @@ function FinalSchedulePage() {
                                     </div>
                                 </div>
 
-                                {/* 右: 動画エリア (3連) */}
                                 <div className="md:col-span-4 flex flex-col gap-3 justify-center">
-                                    {/* Video 1 */}
                                     <div className="w-full">
                                         <div className="flex justify-between items-end mb-1">
                                             <span className="bg-red-600 text-white px-2 py-[1px] text-[9px] font-sans font-bold uppercase tracking-wider">Play Video #1</span>
@@ -337,7 +348,6 @@ function FinalSchedulePage() {
                                         <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">事業・ビジョンについて</p>
                                     </div>
 
-                                    {/* Video 2 */}
                                     <div className="w-full">
                                         <div className="flex justify-between items-end mb-1">
                                             <span className="bg-red-600 text-white px-2 py-[1px] text-[9px] font-sans font-bold uppercase tracking-wider">Play Video #2</span>
@@ -355,7 +365,6 @@ function FinalSchedulePage() {
                                         <p className="text-[10px] font-serif text-center italic text-gray-600 leading-tight mt-1">社員インタビュー</p>
                                     </div>
 
-                                    {/* Video 3 */}
                                     <div className="w-full">
                                         <div className="flex justify-between items-end mb-1">
                                             <span className="bg-red-600 text-white px-2 py-[1px] text-[9px] font-sans font-bold uppercase tracking-wider">Play Video #3</span>
@@ -375,9 +384,7 @@ function FinalSchedulePage() {
                                 </div>
                             </div>
 
-                            {/* ボトム記事＆リンクエリア */}
                             <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                                {/* 左: インターンシップ & 応募者へ */}
                                 <div className="md:col-span-8 grid grid-cols-1 xl:grid-cols-2 gap-5 md:pr-6 md:border-r border-gray-400">
                                     <div>
                                         <h4 className="font-serif font-black text-base mb-2 border-l-[3px] border-gray-900 pl-2 leading-[1.3]">学生を「アシスタント」<br />扱いにしない</h4>
@@ -397,9 +404,7 @@ function FinalSchedulePage() {
                                     </div>
                                 </div>
 
-                                {/* 右: AD リンク */}
                                 <div className="md:col-span-4 flex flex-col gap-4 justify-center">
-                                    {/* AD 1 */}
                                     <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block border-[3px] border-gray-900 p-3 hover:bg-[rgba(0,0,0,0.05)] transition-colors group relative overflow-hidden" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.02), transparent)' }}>
                                         <div className="absolute top-0 right-0 bg-gray-900 text-[#F4F1EA] text-[8px] font-sans px-1.5 py-0.5">AD</div>
                                         <div className="flex items-center gap-2 mb-1.5">
@@ -410,7 +415,6 @@ function FinalSchedulePage() {
                                             VEXUMの事業内容やメンバー紹介、ミッションなどを詳しく紹介しています。
                                         </p>
                                     </a>
-                                    {/* AD 2 */}
                                     <a href={process.env.NEXT_PUBLIC_PROMO_TIKTOK_URL || "https://www.tiktok.com"} target="_blank" rel="noreferrer" className="block border border-dashed border-gray-600 p-3 hover:bg-[rgba(0,0,0,0.05)] transition-colors group relative overflow-hidden">
                                         <div className="absolute top-0 left-0 bg-gray-300 text-gray-800 text-[8px] font-sans px-1.5 py-0.5">SPONSORED</div>
                                         <div className="flex items-center gap-2 mb-1.5 mt-2">
@@ -430,11 +434,9 @@ function FinalSchedulePage() {
         );
     }
 
-    // ─── エラー画面 ───────────────────────────────────────
     if (step === 'error') {
         return (
             <div className="min-h-screen bg-gradient-to-br from-[#7C3AED] to-[#4C1D95] relative overflow-hidden flex items-center justify-center p-6">
-
                 <div className="bg-white rounded-3xl p-10 max-w-md w-full text-center relative z-10 shadow-2xl">
                     <p className="text-4xl mb-4">⚠️</p>
                     <h2 className="text-xl font-bold text-gray-900 mb-3">予約に失敗しました</h2>
@@ -447,13 +449,11 @@ function FinalSchedulePage() {
         );
     }
 
-    // ─── メインカレンダー ─────────────────────────────────
+    const selectedAvailability = selectedHourIso ? availabilityForSelected(selectedHourIso) : null;
+
     return (
         <div className="min-h-screen bg-gradient-to-br from-[#6D28D9] via-[#5B21B6] to-[#4C1D95] relative overflow-hidden">
-
-
             <div className="relative z-10">
-                {/* ヘッダー */}
                 <div className="pt-12 pb-8 px-6 text-center text-white">
                     <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-full text-xs font-medium mb-3 border border-white/20">
                         <Star className="w-3.5 h-3.5" /> 最終面接
@@ -461,139 +461,194 @@ function FinalSchedulePage() {
                     <h1 className="text-xl font-extrabold mb-1">ご都合の良い日程を選んでください</h1>
                     <p className="text-violet-200 text-xs">
                         {applicantName && <span className="font-semibold">{applicantName} さん、</span>}
-                        担当: <span className="font-semibold">{interviewerEmail.split('@')[0]}</span> との最終面接日程
+                        時間帯を押すと、その時間に対応できる最終面接担当者が表示されます
                     </p>
                 </div>
 
-                <div className="max-w-3xl mx-auto px-4 py-6">
-
-                    {/* カレンダー */}
-                    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        {/* 週ナビ */}
-                        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
-                            <button
-                                onClick={() => setWeekOffset(w => w - 1)}
-                                disabled={weekOffset <= 0}
-                                className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 disabled:opacity-30 transition-colors"
-                            >
-                                <ChevronLeft className="w-4 h-4 text-gray-500" />
-                            </button>
-                            <div className="text-center">
-                                <p className="text-sm font-bold text-gray-900">
-                                    {formatJa(weekStart, 'weekday')} 〜 {formatJa(weekEnd, 'weekday')}
-                                </p>
-                                <p className="text-[10px] text-gray-400">空きのある時間帯をクリックして予約</p>
-                            </div>
-                            <button
-                                onClick={() => setWeekOffset(w => w + 1)}
-                                className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors"
-                            >
-                                <ChevronRight className="w-4 h-4 text-gray-500" />
-                            </button>
-                        </div>
-
-                        {/* 凡例 */}
-                        <div className="flex items-center gap-4 px-5 py-2 bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500">
-                            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-violet-100 border border-violet-200 inline-block" /> 空きあり</span>
-                            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-violet-600 inline-block" /> 選択中</span>
-                            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-gray-100 inline-block" /> 埋まり</span>
-                        </div>
-
-                        {/* グリッド */}
-                        <div className="p-4 overflow-x-auto">
-                            <div className="grid grid-cols-7 gap-1 min-w-[560px]">
-                                {/* 曜日ヘッダー */}
-                                {days.map(d => {
-                                    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-                                    const isToday = formatJa(d, 'date') === formatJa(new Date(), 'date');
-                                    return (
-                                        <div key={d.toISOString()} className="text-center pb-2 border-b border-gray-100">
-                                            <div className={`text-[10px] font-bold mb-1 ${isWeekend ? 'text-violet-500' : 'text-gray-400'}`}>
-                                                {['日', '月', '火', '水', '木', '金', '土'][d.getDay()]}
-                                            </div>
-                                            <div className={`w-6 h-6 rounded-full flex items-center justify-center mx-auto text-[11px] font-bold ${isToday ? 'bg-violet-600 text-white' : isWeekend ? 'text-violet-600' : 'text-gray-700'}`}>
-                                                {d.getDate()}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-
-                                {/* スロットグリッド */}
-                                {days.map(d => (
-                                    <div key={d.toISOString()} className="space-y-1 pt-2">
-                                        {TIME_SLOTS.map(({ h, m }) => {
-                                            const slotStart = new Date(d);
-                                            slotStart.setHours(h, m, 0, 0);
-                                            const slotStartMs = slotStart.getTime();
-                                            const checkStartMs = slotStartMs - PADDING_DURATION * 60000;
-                                            const checkEndMs = slotStartMs + SLOT_DURATION * 60000 + PADDING_DURATION * 60000;
-                                            const iso = slotStart.toISOString();
-                                            const past = isPastSlot(slotStartMs);
-                                            const busy = isSlotBusy(checkStartMs, checkEndMs, busySlots);
-                                            const available = !past && !busy;
-                                            const isSelected = selectedIso === iso;
-
-                                            if (loading) {
-                                                return <div key={`${h}-${m}`} className="h-6 bg-gray-50 rounded animate-pulse" />;
-                                            }
-
-                                            return (
-                                                <button
-                                                    key={`${h}-${m}`}
-                                                    onClick={() => available && setSelectedIso(iso)}
-                                                    disabled={!available}
-                                                    className={`w-full rounded-lg text-[9px] font-bold transition-all leading-tight py-1 px-0.5 ${isSelected
-                                                        ? 'bg-violet-600 text-white shadow-md shadow-violet-200 ring-2 ring-violet-400'
-                                                        : available
-                                                            ? 'bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-100'
-                                                            : 'bg-gray-50 text-gray-200 cursor-not-allowed border border-transparent'
-                                                        }`}
-                                                >
-                                                    {String(h).padStart(2, '0')}:{String(m).padStart(2, '0')}
-                                                </button>
-                                            );
-                                        })}
+                <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col lg:flex-row gap-5">
+                    <div className="flex-1 min-w-0">
+                        {selectedHourIso && selectedAvailability && (
+                            <div className="mb-4 bg-white rounded-2xl shadow-sm border border-violet-100 p-4">
+                                <div className="flex items-center justify-between gap-3 mb-3">
+                                    <div>
+                                        <p className="text-[10px] font-bold text-violet-500 uppercase tracking-wider">対応可能な担当者</p>
+                                        <p className="text-sm font-bold text-gray-900">{formatJa(new Date(selectedHourIso), 'full')}</p>
                                     </div>
-                                ))}
+                                    <span className="text-[10px] font-bold text-violet-500 bg-violet-50 px-2 py-1 rounded-full">
+                                        {Object.values(selectedAvailability).filter(Boolean).length}/{interviewers.length}人対応可
+                                    </span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {interviewers.map(email => {
+                                        const available = selectedAvailability[email];
+                                        const isSelected = selectedSlot?.email === email;
+                                        return (
+                                            <button
+                                                key={email}
+                                                onClick={() => available && handleSelectInterviewer(email)}
+                                                disabled={!available}
+                                                className={`text-left rounded-xl border px-3 py-3 transition-colors ${isSelected
+                                                    ? 'border-violet-500 bg-violet-50'
+                                                    : available
+                                                        ? 'border-violet-100 bg-white hover:bg-violet-50'
+                                                        : 'border-gray-100 bg-gray-50 text-gray-300 cursor-not-allowed'
+                                                    }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <div className="min-w-0">
+                                                        <p className={`text-sm font-bold truncate ${available ? 'text-gray-900' : 'text-gray-300'}`}>
+                                                            {email.split('@')[0]}
+                                                        </p>
+                                                        <p className={`text-[10px] ${available ? 'text-gray-500' : 'text-gray-300'}`}>
+                                                            過去1ヶ月の担当回数: {interviewerStats[email] || 0}回
+                                                        </p>
+                                                    </div>
+                                                    <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${available ? 'bg-violet-100 text-violet-700' : 'bg-gray-100 text-gray-400'}`}>
+                                                        {available ? (isSelected ? '選択中' : '対応可') : '不可'}
+                                                    </span>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                            <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
+                                <button
+                                    onClick={() => setWeekOffset(w => w - 1)}
+                                    disabled={weekOffset <= 0}
+                                    className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 disabled:opacity-30 transition-colors"
+                                >
+                                    <ChevronLeft className="w-4 h-4 text-gray-500" />
+                                </button>
+                                <div className="text-center">
+                                    <p className="text-sm font-bold text-gray-900">
+                                        {formatJa(weekStart, 'weekday')} 〜 {formatJa(weekEnd, 'weekday')}
+                                    </p>
+                                    <p className="text-[10px] text-gray-400">空きのある時間帯をクリックして担当者を選択</p>
+                                </div>
+                                <button
+                                    onClick={() => setWeekOffset(w => w + 1)}
+                                    className="p-2 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors"
+                                >
+                                    <ChevronRight className="w-4 h-4 text-gray-500" />
+                                </button>
+                            </div>
+
+                            <div className="flex items-center gap-4 px-5 py-2 bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500">
+                                <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-violet-100 border border-violet-200 inline-block" /> 空きあり</span>
+                                <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-violet-600 inline-block" /> 選択中</span>
+                                <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-gray-100 inline-block" /> 全員埋まり</span>
+                            </div>
+
+                            <div className="p-4 overflow-x-auto">
+                                <div className="grid grid-cols-7 gap-1 min-w-[560px]">
+                                    {days.map(d => {
+                                        const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+                                        const isToday = formatJa(d, 'date') === formatJa(new Date(), 'date');
+                                        return (
+                                            <div key={d.toISOString()} className="text-center pb-2 border-b border-gray-100">
+                                                <div className={`text-[10px] font-bold mb-1 ${isWeekend ? 'text-violet-500' : 'text-gray-400'}`}>
+                                                    {['日', '月', '火', '水', '木', '金', '土'][d.getDay()]}
+                                                </div>
+                                                <div className={`w-6 h-6 rounded-full flex items-center justify-center mx-auto text-[11px] font-bold ${isToday ? 'bg-violet-600 text-white' : isWeekend ? 'text-violet-600' : 'text-gray-700'}`}>
+                                                    {d.getDate()}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {days.map(d => (
+                                        <div key={d.toISOString()} className="space-y-1 pt-2">
+                                            {TIME_SLOTS.map(({ h, m }) => {
+                                                const slotStart = new Date(d);
+                                                slotStart.setHours(h, m, 0, 0);
+                                                const slotStartMs = slotStart.getTime();
+                                                const checkStartMs = slotStartMs - PADDING_DURATION * 60000;
+                                                const checkEndMs = slotStartMs + SLOT_DURATION * 60000 + PADDING_DURATION * 60000;
+                                                const iso = slotStart.toISOString();
+                                                const past = isPastSlot(slotStartMs);
+                                                const availableCount = past ? 0 : interviewers.filter(email => {
+                                                    const busy = busyByInterviewer[email] || [];
+                                                    return !isSlotBusy(checkStartMs, checkEndMs, busy);
+                                                }).length;
+                                                const available = availableCount > 0;
+                                                const isSelected = selectedHourIso === iso;
+
+                                                if (loading) {
+                                                    return <div key={`${h}-${m}`} className="h-6 bg-gray-50 rounded animate-pulse" />;
+                                                }
+
+                                                return (
+                                                    <button
+                                                        key={`${h}-${m}`}
+                                                        onClick={() => handleHourClick(iso)}
+                                                        disabled={!available}
+                                                        className={`w-full rounded-lg text-[9px] font-bold transition-all leading-tight py-1 px-0.5 ${isSelected
+                                                            ? 'bg-violet-600 text-white shadow-md shadow-violet-200 ring-2 ring-violet-400'
+                                                            : available
+                                                                ? 'bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-100'
+                                                                : 'bg-gray-50 text-gray-200 cursor-not-allowed border border-transparent'
+                                                            }`}
+                                                    >
+                                                        <div>{String(h).padStart(2, '0')}:{String(m).padStart(2, '0')}</div>
+                                                        {available && (
+                                                            <div className={`text-[7px] ${isSelected ? 'opacity-80' : 'opacity-60'}`}>
+                                                                {availableCount}/{interviewers.length}人
+                                                            </div>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    {/* 選択中の予約内容パネル */}
-                    {selectedIso && (
-                        <div className="mt-4 bg-white rounded-2xl shadow-sm border border-violet-100 p-5">
-                            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">選択中の予約内容</p>
-                            <div className="space-y-2 mb-4">
-                                <div className="flex items-start gap-2">
-                                    <Calendar className="w-3.5 h-3.5 text-violet-500 mt-0.5 flex-shrink-0" />
-                                    <div>
-                                        <p className="text-sm font-bold text-gray-900">{formatJa(new Date(selectedIso), 'full')}</p>
-                                        <p className="text-[10px] text-gray-400">
-                                            〜 {formatJa(new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000), 'time')}（{SLOT_DURATION}分）
-                                        </p>
+                    <div className="w-full lg:w-72 flex-shrink-0 space-y-4">
+                        {selectedSlot ? (
+                            <div className="bg-white rounded-2xl shadow-sm border border-violet-100 p-5">
+                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">選択中の予約内容</p>
+                                <div className="space-y-2 mb-4">
+                                    <div className="flex items-start gap-2">
+                                        <Calendar className="w-3.5 h-3.5 text-violet-500 mt-0.5 flex-shrink-0" />
+                                        <div>
+                                            <p className="text-sm font-bold text-gray-900">{formatJa(new Date(selectedSlot.iso), 'full')}</p>
+                                            <p className="text-[10px] text-gray-400">
+                                                〜 {formatJa(new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000), 'time')}（{SLOT_DURATION}分）
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <User className="w-3.5 h-3.5 text-violet-500 flex-shrink-0" />
+                                        <p className="text-xs font-semibold text-gray-900 truncate">{selectedSlot.email.split('@')[0]}</p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Video className="w-3.5 h-3.5 text-violet-500 flex-shrink-0" />
+                                        <p className="text-[10px] text-gray-600">Google Meet（自動発行）</p>
                                     </div>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                    <User className="w-3.5 h-3.5 text-violet-500 flex-shrink-0" />
-                                    <p className="text-xs font-semibold text-gray-900">{interviewerEmail}</p>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <Video className="w-3.5 h-3.5 text-violet-500 flex-shrink-0" />
-                                    <p className="text-[10px] text-gray-600">Google Meet（自動発行）</p>
-                                </div>
+                                <button
+                                    onClick={() => setStep('confirm')}
+                                    className="w-full bg-violet-600 text-white py-3 rounded-xl font-bold text-xs hover:bg-violet-700 transition-colors shadow-lg shadow-violet-200"
+                                >
+                                    この日程で予約する →
+                                </button>
                             </div>
-                            <button
-                                onClick={() => setStep('confirm')}
-                                className="w-full bg-violet-600 text-white py-3 rounded-xl font-bold text-xs hover:bg-violet-700 transition-colors shadow-lg shadow-violet-200"
-                            >
-                                この日程で予約する →
-                            </button>
-                        </div>
-                    )}
+                        ) : (
+                            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 text-center">
+                                <p className="text-xs font-bold text-gray-600 mb-1">カレンダーから</p>
+                                <p className="text-[10px] text-gray-400">希望日時を選択してください</p>
+                            </div>
+                        )}
+                    </div>
                 </div>
 
-                {/* 確認モーダル */}
-                {step === 'confirm' && selectedIso && (
+                {step === 'confirm' && selectedSlot && (
                     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4 sm:p-6">
                         <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8">
                             <div className="flex justify-between items-start mb-6">
@@ -613,15 +668,15 @@ function FinalSchedulePage() {
                                     <Calendar className="w-4 h-4 text-violet-500 mt-0.5 flex-shrink-0" />
                                     <div>
                                         <p className="text-xs text-gray-400 font-medium">日時</p>
-                                        <p className="text-sm font-bold text-gray-900">{formatJa(new Date(selectedIso), 'full')}</p>
-                                        <p className="text-xs text-gray-400">〜 {formatJa(new Date(new Date(selectedIso).getTime() + SLOT_DURATION * 60000), 'time')}（{SLOT_DURATION}分）</p>
+                                        <p className="text-sm font-bold text-gray-900">{formatJa(new Date(selectedSlot.iso), 'full')}</p>
+                                        <p className="text-xs text-gray-400">〜 {formatJa(new Date(new Date(selectedSlot.iso).getTime() + SLOT_DURATION * 60000), 'time')}（{SLOT_DURATION}分）</p>
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-3">
                                     <User className="w-4 h-4 text-violet-500 flex-shrink-0" />
                                     <div>
                                         <p className="text-xs text-gray-400 font-medium">担当面接官</p>
-                                        <p className="text-sm font-semibold text-gray-900">{interviewerEmail}</p>
+                                        <p className="text-sm font-semibold text-gray-900">{selectedSlot.email}</p>
                                     </div>
                                 </div>
                                 {applicantName && (
@@ -668,9 +723,6 @@ function FinalSchedulePage() {
     );
 }
 
-// ─────────────────────────────────────────────────────────
-// エクスポート（Suspenseラップ必須 for useSearchParams）
-// ─────────────────────────────────────────────────────────
 export default function FinalSchedulePageWrapper() {
     return (
         <Suspense fallback={
