@@ -1806,6 +1806,26 @@ function processEvaluationSubmission(payload) {
   if (newStatus === '1次不合格' || newStatus === '最終不合格') {
     var emailResult = sendRejectionEmail(applicantId);
     Logger.log('[processEvaluation] Rejection email sent: ' + JSON.stringify(emailResult));
+  } else if (newStatus === '社員情報登録中') {
+    // 採用（内定）の場合はオンボーディング処理（アカウント作成と内定メール送信）を自動実行
+    try {
+      var obResult = startOnboarding(applicantId, null, null);
+      Logger.log('[processEvaluation] Onboarding started from Slack: ' + JSON.stringify(obResult));
+      if (channel) {
+        sendSlackRequest('chat.postMessage', {
+          channel: channel,
+          text: "✅ *" + applicantName + "* さんのオンボーディング処理（アカウント作成・招待メール送信）が自動完了しました！"
+        });
+      }
+    } catch (obErr) {
+      Logger.log('[processEvaluation] Onboarding failed: ' + obErr.toString());
+      if (channel) {
+        sendSlackRequest('chat.postMessage', {
+          channel: channel,
+          text: "⚠️ *" + applicantName + "* さんのステータスは「社員情報登録中」に変更されましたが、オンボーディングメールの自動送信に失敗しました。\n`理由: " + obErr.toString() + "`\n必要に応じてダッシュボードから手動でオンボーディング処理を実行してください。"
+        });
+      }
+    }
   }
 
   return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
