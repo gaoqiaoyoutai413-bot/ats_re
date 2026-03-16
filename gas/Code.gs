@@ -674,6 +674,14 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
   // 実時間とブロック時間
   const actualStart = new Date(startTime);
   const actualEnd = new Date(endTime);
+
+  // 当日予約は禁止。翌日朝(09:00 JST)以降のみ予約可
+  const tomorrowJst = Utilities.formatDate(new Date(Date.now() + 24 * 60 * 60 * 1000), 'Asia/Tokyo', 'yyyy-MM-dd');
+  const earliestJst = new Date(tomorrowJst + 'T09:00:00+09:00');
+  if (actualStart.getTime() < earliestJst.getTime()) {
+    throw new Error('当日の予約はできません。翌日の朝9:00以降の枠をご選択ください。');
+  }
+
   const blockStart = new Date(actualStart.getTime() - 15 * 60000);
   const blockEnd = new Date(actualEnd.getTime() + 15 * 60000);
 
@@ -1783,6 +1791,54 @@ function cronCheckFirstInterviews() {
       }
     }
   }
+}
+
+/**
+ * 1次面接リマインドの稼働状態を診断
+ * - トリガー設定有無
+ * - 通知先設定
+ * - 現在の通知対象件数
+ * GASエディタでこの関数を実行してログを確認してください
+ */
+function diagnoseCronCheckFirstInterviews() {
+  var triggerInfo = [];
+  var triggerPermissionError = '';
+  try {
+    triggerInfo = ScriptApp.getProjectTriggers()
+      .filter(function(t) { return t.getHandlerFunction() === 'cronCheckFirstInterviews'; })
+      .map(function(t) {
+        return {
+          eventType: String(t.getEventType()),
+          triggerSource: String(t.getTriggerSource()),
+          uniqueId: t.getUniqueId()
+        };
+      });
+  } catch (e) {
+    triggerPermissionError = e.toString();
+  }
+
+  var channel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL') || '';
+  var thresholdHours = parseFloat(getProperty('FIRST_INTERVIEW_REMINDER_HOURS') || '1');
+  if (isNaN(thresholdHours) || thresholdHours <= 0) thresholdHours = 1;
+  var overdueRows = listOverdueFirstInterviews(thresholdHours);
+  var unsentRows = overdueRows.filter(function(r) { return !r.first_interview_notification_sent; });
+
+  var diag = {
+    hasTrigger: triggerPermissionError ? 'unknown' : (triggerInfo.length > 0),
+    triggerCount: triggerPermissionError ? 'unknown' : triggerInfo.length,
+    triggers: triggerInfo,
+    triggerPermissionError: triggerPermissionError || '',
+    notificationChannelConfigured: !!channel,
+    notificationChannel: channel || '未設定',
+    thresholdHours: thresholdHours,
+    overdueCount: overdueRows.length,
+    unsentCount: unsentRows.length,
+    sampleUnsent: unsentRows.slice(0, 5),
+    now: new Date().toISOString()
+  };
+
+  Logger.log('[diagnoseCronCheckFirstInterviews] ' + JSON.stringify(diag));
+  return diag;
 }
 
 function sendFirstInterviewReminderNotification(applicant, slackChannel) {

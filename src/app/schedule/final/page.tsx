@@ -21,7 +21,7 @@ const PADDING_DURATION = 15;
 
 const TIME_SLOTS: { h: number, m: number }[] = [];
 for (let h = 9; h <= 21; h++) {
-    for (const m of [0, 15, 30, 45]) {
+    for (const m of [0, 30]) {
         if (h === 21 && m > 30) continue;
         TIME_SLOTS.push({ h, m });
     }
@@ -69,7 +69,11 @@ function isSlotBusy(slotStartMs: number, slotEndMs: number, busyList: BusySlot[]
 }
 
 function isPastSlot(slotStartMs: number): boolean {
-    return slotStartMs <= Date.now() + 2 * 60 * 60 * 1000;
+    const now = new Date();
+    const earliest = new Date(now);
+    earliest.setDate(now.getDate() + 1); // 翌日
+    earliest.setHours(9, 0, 0, 0); // 翌朝9:00以降
+    return slotStartMs < earliest.getTime();
 }
 
 function FinalSchedulePage() {
