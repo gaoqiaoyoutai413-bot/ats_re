@@ -47,12 +47,14 @@ function StatCard({
 export default function AdMediaPage() {
     const [rows, setRows] = useState<AdMediaRow[]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string>("");
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [selectedRegion, setSelectedRegion] = useState<string>("all");
     const [selectedStatus, setSelectedStatus] = useState<string>("all");
 
     const fetchData = useCallback(async () => {
         setLoading(true);
+        setError("");
         try {
             const res = await fetch("/api/gas", {
                 method: "POST",
@@ -60,9 +62,15 @@ export default function AdMediaPage() {
                 body: JSON.stringify({ action: "get_ad_media_report" })
             });
             const data = await res.json();
+            if (data?.error) {
+                setError(String(data.error));
+                setRows([]);
+                return;
+            }
             setRows(Array.isArray(data?.rows) ? data.rows : []);
         } catch (e) {
             console.error("広告レポート取得失敗", e);
+            setError("広告データの取得に失敗しました。GAS設定またはシート権限を確認してください。");
             setRows([]);
         } finally {
             setLoading(false);
@@ -213,6 +221,12 @@ export default function AdMediaPage() {
                     </div>
                 ) : (
                     <>
+                        {error && (
+                            <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                                <p className="font-bold mb-1">データ取得エラー</p>
+                                <p className="break-all">{error}</p>
+                            </div>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                             <StatCard label="掲載案件数" value={summary.totalAds} icon={<BarChart3 className="w-5 h-5 text-blue-500" />} color="bg-blue-500" />
                             <StatCard label="週間PV合計" value={summary.totalPv.toLocaleString()} icon={<Eye className="w-5 h-5 text-indigo-500" />} color="bg-indigo-500" />

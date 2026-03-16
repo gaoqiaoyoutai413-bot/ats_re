@@ -258,24 +258,45 @@ function getSpreadsheet() {
 
 function getAdMediaReport() {
   var spreadsheetId = getProperty('AD_MEDIA_SPREADSHEET_ID');
-  var sheetName = getProperty('AD_MEDIA_SHEET_NAME') || 'Sheet1';
+  var sheetName = getProperty('AD_MEDIA_SHEET_NAME') || '';
   if (!spreadsheetId) {
     throw new Error('AD_MEDIA_SPREADSHEET_ID が未設定です。Script Properties に設定してください。');
   }
 
-  var sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName(sheetName);
+  var ss = SpreadsheetApp.openById(spreadsheetId);
+  var sheet = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
   if (!sheet) {
-    throw new Error('指定シートが見つかりません: ' + sheetName);
+    var available = ss.getSheets().map(function(s) { return s.getName(); }).join(', ');
+    throw new Error('指定シートが見つかりません: ' + sheetName + ' / 利用可能: ' + available);
   }
 
   var values = sheet.getDataRange().getValues();
   if (values.length <= 1) {
-    return { rows: [], source: { spreadsheetId: spreadsheetId, sheetName: sheetName, fetchedAt: new Date().toISOString() } };
+    return { rows: [], source: { spreadsheetId: spreadsheetId, sheetName: sheet.getName(), fetchedAt: new Date().toISOString() } };
   }
 
-  var headers = values[0];
+  // ヘッダー行を先頭5行から自動判定（B列開始やタイトル行混在に対応）
+  function normalize(v) {
+    return String(v || '').replace(/\s/g, '').replace(/　/g, '').trim().toLowerCase();
+  }
+  function looksLikeHeader(row) {
+    var n = row.map(normalize);
+    return n.indexOf('タイトル') !== -1 &&
+      n.indexOf('地域') !== -1 &&
+      (n.indexOf('一週間pv数') !== -1 || n.indexOf('1週間pv数') !== -1 || n.indexOf('weekly_pv') !== -1);
+  }
+  var headerRowIndex = 0;
+  var maxScan = Math.min(5, values.length);
+  for (var h = 0; h < maxScan; h++) {
+    if (looksLikeHeader(values[h])) {
+      headerRowIndex = h;
+      break;
+    }
+  }
+
+  var headers = values[headerRowIndex];
   var normHeaders = headers.map(function(h) {
-    return String(h || '').replace(/\s/g, '').replace(/　/g, '').trim().toLowerCase();
+    return normalize(h);
   });
 
   function findIndex(candidates) {
@@ -293,11 +314,11 @@ function getAdMediaReport() {
   var idxJobType = findIndex(['職種', 'job_type']);
   var idxIndustry = findIndex(['業種', 'industry']);
   var idxStatus = findIndex(['ステータス', 'status']);
-  var idxStartDate = findIndex(['募集開始日', 'start_date']);
-  var idxCountDate = findIndex(['募集数計算日', 'count_date']);
-  var idxWeeklyApps = findIndex(['一週間応募数', 'weekly_applications']);
-  var idxWeeklyPv = findIndex(['一週間pv数', 'weekly_pv']);
-  var idxWeeklySaves = findIndex(['一週間保存数', 'weekly_saves']);
+  var idxStartDate = findIndex(['募集開始日', '募集開始', '掲載開始日', 'start_date']);
+  var idxCountDate = findIndex(['募集数計算日', '計測日', '集計日', 'count_date']);
+  var idxWeeklyApps = findIndex(['一週間応募数', '1週間応募数', '7日応募数', 'weekly_applications']);
+  var idxWeeklyPv = findIndex(['一週間pv数', '一週間PV数', '1週間pv数', '1週間PV数', '7日pv数', 'weekly_pv']);
+  var idxWeeklySaves = findIndex(['一週間保存数', '1週間保存数', '7日保存数', 'weekly_saves']);
 
   function asNumber(v) {
     if (v === null || v === undefined || v === '') return 0;
@@ -316,7 +337,7 @@ function getAdMediaReport() {
   }
 
   var rows = [];
-  for (var r = 1; r < values.length; r++) {
+  for (var r = headerRowIndex + 1; r < values.length; r++) {
     var row = values[r];
     var title = idxTitle >= 0 ? String(row[idxTitle] || '').trim() : '';
     if (!title) continue; // タイトル空行はスキップ
@@ -339,7 +360,8 @@ function getAdMediaReport() {
     rows: rows,
     source: {
       spreadsheetId: spreadsheetId,
-      sheetName: sheetName,
+      sheetName: sheet.getName(),
+      headerRow: headerRowIndex + 1,
       fetchedAt: new Date().toISOString()
     }
   };
