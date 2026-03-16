@@ -80,6 +80,8 @@ function handleAction(action, params) {
         return jsonResponse({ applicants: getApplicants(), kpiGoals: getKpiGoals() });
       case 'get_staff':
         return jsonResponse(getStaff());
+      case 'get_ad_media_report':
+        return jsonResponse(getAdMediaReport());
       case 'update_applicant':
         const updateRes = updateApplicant(params.applicant_id, params.data);
         syncKpiSheet(); // 更新時にKPI更新
@@ -252,6 +254,95 @@ function debugInfo(assigneeEmail) {
 
 function getSpreadsheet() {
   return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function getAdMediaReport() {
+  var spreadsheetId = getProperty('AD_MEDIA_SPREADSHEET_ID');
+  var sheetName = getProperty('AD_MEDIA_SHEET_NAME') || 'Sheet1';
+  if (!spreadsheetId) {
+    throw new Error('AD_MEDIA_SPREADSHEET_ID が未設定です。Script Properties に設定してください。');
+  }
+
+  var sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName(sheetName);
+  if (!sheet) {
+    throw new Error('指定シートが見つかりません: ' + sheetName);
+  }
+
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) {
+    return { rows: [], source: { spreadsheetId: spreadsheetId, sheetName: sheetName, fetchedAt: new Date().toISOString() } };
+  }
+
+  var headers = values[0];
+  var normHeaders = headers.map(function(h) {
+    return String(h || '').replace(/\s/g, '').replace(/　/g, '').trim().toLowerCase();
+  });
+
+  function findIndex(candidates) {
+    for (var i = 0; i < candidates.length; i++) {
+      var key = String(candidates[i]).replace(/\s/g, '').replace(/　/g, '').trim().toLowerCase();
+      var idx = normHeaders.indexOf(key);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  }
+
+  // A列に連番などが入っているケースに備え、ヘッダー名ベースで列を特定
+  var idxTitle = findIndex(['タイトル', 'title']);
+  var idxRegion = findIndex(['地域', 'region']);
+  var idxJobType = findIndex(['職種', 'job_type']);
+  var idxIndustry = findIndex(['業種', 'industry']);
+  var idxStatus = findIndex(['ステータス', 'status']);
+  var idxStartDate = findIndex(['募集開始日', 'start_date']);
+  var idxCountDate = findIndex(['募集数計算日', 'count_date']);
+  var idxWeeklyApps = findIndex(['一週間応募数', 'weekly_applications']);
+  var idxWeeklyPv = findIndex(['一週間pv数', 'weekly_pv']);
+  var idxWeeklySaves = findIndex(['一週間保存数', 'weekly_saves']);
+
+  function asNumber(v) {
+    if (v === null || v === undefined || v === '') return 0;
+    if (typeof v === 'number') return v;
+    var cleaned = String(v).replace(/,/g, '').trim();
+    var n = parseFloat(cleaned);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function asDateString(v) {
+    if (!v) return '';
+    if (Object.prototype.toString.call(v) === '[object Date]') {
+      return Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy-MM-dd');
+    }
+    return String(v);
+  }
+
+  var rows = [];
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    var title = idxTitle >= 0 ? String(row[idxTitle] || '').trim() : '';
+    if (!title) continue; // タイトル空行はスキップ
+
+    rows.push({
+      title: title,
+      region: idxRegion >= 0 ? String(row[idxRegion] || '').trim() : '',
+      job_type: idxJobType >= 0 ? String(row[idxJobType] || '').trim() : '',
+      industry: idxIndustry >= 0 ? String(row[idxIndustry] || '').trim() : '',
+      status: idxStatus >= 0 ? String(row[idxStatus] || '').trim() : '',
+      start_date: idxStartDate >= 0 ? asDateString(row[idxStartDate]) : '',
+      count_date: idxCountDate >= 0 ? asDateString(row[idxCountDate]) : '',
+      weekly_applications: idxWeeklyApps >= 0 ? asNumber(row[idxWeeklyApps]) : 0,
+      weekly_pv: idxWeeklyPv >= 0 ? asNumber(row[idxWeeklyPv]) : 0,
+      weekly_saves: idxWeeklySaves >= 0 ? asNumber(row[idxWeeklySaves]) : 0
+    });
+  }
+
+  return {
+    rows: rows,
+    source: {
+      spreadsheetId: spreadsheetId,
+      sheetName: sheetName,
+      fetchedAt: new Date().toISOString()
+    }
+  };
 }
 
 function createApplicant(applicant) {
@@ -1544,6 +1635,226 @@ function testTeamsDM() {
 }
 
 // ─────────────────────────────────────────────────────────────
+// 1次面接 1時間後リマインド通知
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * テスト用：GASエディタから直接実行して、Slackに「1次面接のステータス更新リマインド」を送信する
+ */
+function testFirstInterviewNotification() {
+  var channel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!channel) {
+    Logger.log('❌ SLACK_FIRST_INTERVIEW_CHANNEL（または SLACK_FINAL_INTERVIEW_CHANNEL）が設定されていません');
+    return;
+  }
+
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var nameCol = headers.indexOf('name');
+  var assigneeCol = headers.indexOf('assignee_email');
+  var dateCol = headers.indexOf('interview_date');
+
+  var testApplicant;
+  if (data.length > 1) {
+    testApplicant = {
+      id: data[1][idCol],
+      name: data[1][nameCol],
+      assignee_email: data[1][assigneeCol],
+      interview_date: data[1][dateCol]
+    };
+    Logger.log('📋 スプレッドシートの1人目の応募者を使用: ' + testApplicant.name);
+  } else {
+    testApplicant = {
+      id: 'TEST-001',
+      name: 'テスト太郎',
+      assignee_email: 'interviewer@example.com',
+      interview_date: new Date().toISOString()
+    };
+    Logger.log('📋 ダミーデータを使用: ' + testApplicant.name);
+  }
+
+  sendFirstInterviewReminderNotification(testApplicant, channel);
+  Logger.log('✅ 送信完了');
+}
+
+/**
+ * トリガーで定期実行する関数（15分や30分おきに実行）
+ * 条件:
+ * - status が「1次面接待ち」
+ * - interview_date から1時間以上経過
+ * - まだ通知未送信
+ */
+function cronCheckFirstInterviews() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return;
+
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var nameCol = headers.indexOf('name');
+  var statusCol = headers.indexOf('status');
+  var dateCol = headers.indexOf('interview_date');
+  var assigneeCol = headers.indexOf('assignee_email');
+
+  var notifCol = headers.indexOf('first_interview_notification_sent');
+  if (notifCol === -1) {
+    notifCol = headers.length;
+    sheet.getRange(1, notifCol + 1).setValue('first_interview_notification_sent');
+    headers.push('first_interview_notification_sent');
+  }
+
+  var now = new Date();
+  var slackChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!slackChannel) return;
+  var thresholdHours = parseFloat(getProperty('FIRST_INTERVIEW_REMINDER_HOURS') || '1');
+  if (isNaN(thresholdHours) || thresholdHours <= 0) thresholdHours = 1;
+  var thresholdMs = thresholdHours * 60 * 60 * 1000;
+
+  for (var i = 1; i < data.length; i++) {
+    var status = data[i][statusCol];
+    var dateStr = data[i][dateCol];
+    var sent = data[i][notifCol];
+
+    if (status === '1次面接待ち' && !sent && dateStr) {
+      var meetTime = new Date(dateStr);
+      if ((now.getTime() - meetTime.getTime()) > thresholdMs) {
+        var applicant = {
+          id: data[i][idCol],
+          name: data[i][nameCol],
+          assignee_email: data[i][assigneeCol],
+          interview_date: data[i][dateCol]
+        };
+        sendFirstInterviewReminderNotification(applicant, slackChannel);
+        sheet.getRange(i + 1, notifCol + 1).setValue('true');
+      }
+    }
+  }
+}
+
+function sendFirstInterviewReminderNotification(applicant, slackChannel) {
+  var when = applicant.interview_date
+    ? Utilities.formatDate(new Date(applicant.interview_date), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm')
+    : '未設定';
+  var assignee = applicant.assignee_email || '未設定';
+  var text = "⏰ *1次面接後フォローが未対応です*\n"
+    + "候補者: *" + (applicant.name || '-') + "*\n"
+    + "担当者: `" + assignee + "`\n"
+    + "1次面接日時: `" + when + "`\n"
+    + "面接終了から1時間以上経過しています。ステータス更新をお願いします。";
+
+  sendSlackRequest('chat.postMessage', {
+    channel: slackChannel,
+    text: "1次面接のステータス更新リマインド",
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: text } },
+      {
+        type: 'actions',
+        elements: [
+          {
+            type: 'button',
+            text: { type: 'plain_text', text: '1次結果を入力する', emoji: true },
+            style: 'primary',
+            value: String(applicant.id || ''),
+            action_id: 'btn_evaluate_first'
+          }
+        ]
+      },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: 'Applicant ID: `' + String(applicant.id || '-') + '`' }] }
+    ]
+  });
+}
+
+/**
+ * 手動確認用: しきい値(時間)以上、1次面接後に未更新の候補者を抽出
+ * 例: listOverdueFirstInterviews(3)
+ */
+function listOverdueFirstInterviews(hoursThreshold) {
+  var hours = parseFloat(hoursThreshold || '3');
+  if (isNaN(hours) || hours <= 0) hours = 3;
+  var now = new Date();
+  var thresholdMs = hours * 60 * 60 * 1000;
+
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+  var headers = data[0];
+  var idx = {};
+  headers.forEach(function(h, i) { idx[String(h || '').trim()] = i; });
+
+  var out = [];
+  for (var i = 1; i < data.length; i++) {
+    var status = String(data[i][idx['status']] || '').trim();
+    var interviewDate = data[i][idx['interview_date']];
+    if (status !== '1次面接待ち' || !interviewDate) continue;
+
+    var d = new Date(interviewDate);
+    if (isNaN(d.getTime())) continue;
+    var elapsedMs = now.getTime() - d.getTime();
+    if (elapsedMs <= thresholdMs) continue;
+
+    out.push({
+      id: data[i][idx['id']],
+      name: data[i][idx['name']],
+      assignee_email: data[i][idx['assignee_email']],
+      status: status,
+      interview_date: interviewDate,
+      elapsed_hours: Math.round((elapsedMs / (60 * 60 * 1000)) * 10) / 10,
+      first_interview_notification_sent: idx['first_interview_notification_sent'] !== undefined
+        ? data[i][idx['first_interview_notification_sent']]
+        : ''
+    });
+  }
+  Logger.log('[listOverdueFirstInterviews] hours=' + hours + ' count=' + out.length + ' data=' + JSON.stringify(out));
+  return out;
+}
+
+/**
+ * 手動再通知: 既に3時間以上経過している候補者をSlackへ一括通知
+ * @param {number} hoursThreshold - しきい値(時間)。デフォルト3
+ * @param {boolean} includeAlreadySent - trueなら送信済みフラグがtrueでも再送
+ */
+function sendBackfillFirstInterviewReminders(hoursThreshold, includeAlreadySent) {
+  var rows = listOverdueFirstInterviews(hoursThreshold);
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var idx = {};
+  headers.forEach(function(h, i) { idx[String(h || '').trim()] = i; });
+
+  var notifCol = idx['first_interview_notification_sent'];
+  if (notifCol === undefined) {
+    notifCol = headers.length;
+    sheet.getRange(1, notifCol + 1).setValue('first_interview_notification_sent');
+    headers.push('first_interview_notification_sent');
+    idx['first_interview_notification_sent'] = notifCol;
+  }
+
+  var slackChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!slackChannel) throw new Error('SLACK_FIRST_INTERVIEW_CHANNEL または SLACK_FINAL_INTERVIEW_CHANNEL を設定してください。');
+
+  var sentCount = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (!includeAlreadySent && row.first_interview_notification_sent) continue;
+
+    sendFirstInterviewReminderNotification(row, slackChannel);
+    sentCount++;
+
+    // 実データ側へ送信済みを反映
+    for (var r = 1; r < data.length; r++) {
+      if (String(data[r][idx['id']]).trim() === String(row.id).trim()) {
+        sheet.getRange(r + 1, notifCol + 1).setValue('true');
+        break;
+      }
+    }
+  }
+  Logger.log('[sendBackfillFirstInterviewReminders] total=' + rows.length + ' sent=' + sentCount + ' includeAlreadySent=' + !!includeAlreadySent);
+  return { totalCandidates: rows.length, sent: sentCount, includeAlreadySent: !!includeAlreadySent };
+}
+
+// ─────────────────────────────────────────────────────────────
 // 最終面接結果 Slackモーダルインタラクション＆1時間後通知
 // ─────────────────────────────────────────────────────────────
 
@@ -1650,13 +1961,24 @@ function sendFinalNotification(applicant, slackChannel) {
 
 function handleSlackInteraction(payload) {
   try {
+    Logger.log('[handleSlackInteraction] type=' + payload.type + ' payload=' + JSON.stringify(payload));
     if (payload.type === 'interactive_message' || payload.type === 'block_actions') {
+      if (!payload.actions || !payload.actions.length) {
+        Logger.log('[handleSlackInteraction] actions が空です');
+        return ContentService.createTextOutput('');
+      }
       var actionId = payload.actions[0].action_id;
+      if (actionId === 'btn_evaluate_first') {
+        return openFirstEvaluationModal(payload);
+      }
       if (actionId === 'btn_evaluate_final') {
         var applicantId = payload.actions[0].value;
         return openEvaluationModal(payload.trigger_id, applicantId);
       }
     } else if (payload.type === 'view_submission') {
+      if (payload.view.callback_id === 'modal_evaluate_first') {
+        return processFirstEvaluationSubmission(payload);
+      }
       if (payload.view.callback_id === 'modal_evaluate_final') {
         return processEvaluationSubmission(payload);
       }
@@ -1666,6 +1988,335 @@ function handleSlackInteraction(payload) {
     Logger.log('[handleSlackInteraction] error: ' + e);
     return ContentService.createTextOutput(e.toString());
   }
+}
+
+function openFirstEvaluationModal(payload) {
+  var triggerId = payload && payload.trigger_id ? payload.trigger_id : '';
+  var applicantId = payload && payload.actions && payload.actions[0] ? payload.actions[0].value : '';
+  if (!triggerId) throw new Error('trigger_id が取得できませんでした。');
+  if (!applicantId) throw new Error('applicant_id(value) が取得できませんでした。');
+
+  var view = {
+    "type": "modal",
+    "callback_id": "modal_evaluate_first",
+    "private_metadata": applicantId,
+    "title": { "type": "plain_text", "text": "1次面接結果の入力" },
+    "submit": { "type": "plain_text", "text": "ATSに送信" },
+    "close": { "type": "plain_text", "text": "キャンセル" },
+    "blocks": [
+      {
+        "type": "input",
+        "block_id": "blk_result",
+        "element": {
+          "type": "static_select",
+          "action_id": "act_result",
+          "placeholder": { "type": "plain_text", "text": "選択してください" },
+          "options": [
+            { "text": { "type": "plain_text", "text": "✅ 合格（最終面接調整へ進む）" }, "value": "最終面接調整中" },
+            { "text": { "type": "plain_text", "text": "❌ 不合格" }, "value": "1次不合格" },
+            { "text": { "type": "plain_text", "text": "⚠️ 連絡不能" }, "value": "1次前連絡不能" }
+          ]
+        },
+        "label": { "type": "plain_text", "text": "1次面接結果" }
+      },
+      {
+        "type": "input",
+        "block_id": "blk_transcript_url",
+        "optional": true,
+        "element": {
+          "type": "plain_text_input",
+          "action_id": "act_transcript_url",
+          "placeholder": { "type": "plain_text", "text": "https://docs.google.com/document/d/..." }
+        },
+        "label": { "type": "plain_text", "text": "文字起こしURL（Google Docs）" }
+      },
+      {
+        "type": "input",
+        "block_id": "blk_comment",
+        "optional": true,
+        "element": {
+          "type": "plain_text_input",
+          "action_id": "act_comment",
+          "multiline": true,
+          "placeholder": { "type": "plain_text", "text": "評価コメント・補足" }
+        },
+        "label": { "type": "plain_text", "text": "面接官コメント" }
+      }
+    ]
+  };
+
+  var resp = sendSlackRequest('views.open', { trigger_id: triggerId, view: view });
+  if (!resp || !resp.ok) {
+    throw new Error('views.open failed: ' + JSON.stringify(resp));
+  }
+  Logger.log('views.open(first) response: ' + JSON.stringify(resp));
+  return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
+}
+
+function processFirstEvaluationSubmission(payload) {
+  var applicantId = payload.view.private_metadata;
+  var values = payload.view.state.values;
+
+  var newStatus = values.blk_result.act_result.selected_option.value;
+  var transcriptUrl = (values.blk_transcript_url.act_transcript_url.value || '').trim();
+  var comment = (values.blk_comment.act_comment.value || '').trim();
+
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var colIndex = {};
+  for (var h = 0; h < headers.length; h++) colIndex[String(headers[h] || '').trim()] = h;
+
+  var applicantName = '不明';
+  var rowNum = -1;
+  var previousStatus = '';
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][colIndex['id']]).trim() === String(applicantId).trim()) {
+      rowNum = i + 1;
+      applicantName = data[i][colIndex['name']] || '不明';
+      previousStatus = String(data[i][colIndex['status']] || '').trim();
+      break;
+    }
+  }
+  if (rowNum === -1) {
+    Logger.log('[processFirstEvaluationSubmission] applicant not found: ' + applicantId);
+    return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // 1) ステータス・コメント更新
+  if (colIndex['status'] !== undefined) {
+    sheet.getRange(rowNum, colIndex['status'] + 1).setValue(newStatus);
+  }
+  if (colIndex['notes'] !== undefined) {
+    var existingNotes = data[rowNum - 1][colIndex['notes']] || '';
+    var noteLines = [
+      '【1次面接結果（Slack）】',
+      '結果: ' + newStatus,
+      'コメント: ' + (comment || 'なし')
+    ];
+    if (transcriptUrl) noteLines.push('文字起こしURL: ' + transcriptUrl);
+    var merged = existingNotes ? String(existingNotes) + '\n\n' + noteLines.join('\n') : noteLines.join('\n');
+    sheet.getRange(rowNum, colIndex['notes'] + 1).setValue(merged);
+  }
+  if (colIndex['first_interview_notification_sent'] !== undefined) {
+    sheet.getRange(rowNum, colIndex['first_interview_notification_sent'] + 1).setValue('true');
+  }
+
+  // 2) 文字起こしURLがある場合はAI解析して評価項目を反映
+  var aiResult = null;
+  var aiError = '';
+  if (transcriptUrl) {
+    try {
+      aiResult = analyzeFirstInterviewFromGoogleDocs(transcriptUrl);
+      applyAiEvaluationToApplicantRow(sheet, rowNum, colIndex, aiResult);
+      Logger.log('[processFirstEvaluationSubmission] AI analysis applied for applicant=' + applicantId);
+    } catch (e) {
+      aiError = e.toString();
+      Logger.log('[processFirstEvaluationSubmission] AI analysis failed: ' + aiError);
+    }
+  }
+
+  SpreadsheetApp.flush();
+
+  // 3) 通知
+  var channel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (channel) {
+    var msg = '✅ ' + applicantName + ' さんの1次面接結果を登録しました。\n(結果: ' + newStatus + ')';
+    if (transcriptUrl) {
+      msg += aiError
+        ? '\n⚠️ 文字起こし解析に失敗しました: ' + aiError
+        : '\n🤖 文字起こし解析結果を詳細項目に反映しました。';
+    }
+    if (newStatus === '最終面接調整中') {
+      msg += '\nℹ️ 最終面接調整依頼（notifyFinalInterview）は自動送信されます。';
+    }
+    sendSlackRequest('chat.postMessage', { channel: channel, text: msg });
+  }
+
+  // 4) 不合格時はお祈りメール送信
+  if (newStatus === '1次不合格') {
+    var emailResult = sendRejectionEmail(applicantId);
+    Logger.log('[processFirstEvaluationSubmission] Rejection email sent: ' + JSON.stringify(emailResult));
+  }
+
+  // 5) 1次合格（最終面接調整中）になったら最終面接調整Slack通知を自動送信
+  if (newStatus === '最終面接調整中' && previousStatus !== '最終面接調整中') {
+    try {
+      var autoLinks = buildFinalScheduleLinksForApplicant_(applicantId);
+      var notifyRes = notifyFinalInterview(applicantId, autoLinks, null);
+      Logger.log('[processFirstEvaluationSubmission] auto notifyFinalInterview: ' + JSON.stringify(notifyRes));
+    } catch (nfErr) {
+      Logger.log('[processFirstEvaluationSubmission] auto notifyFinalInterview failed: ' + nfErr.toString());
+    }
+  }
+
+  return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
+}
+
+function analyzeFirstInterviewFromGoogleDocs(googleDocsUrl) {
+  var transcript = fetchGoogleDocTextForAi_(googleDocsUrl);
+  return analyzeFirstInterviewTranscriptWithGemini_(transcript);
+}
+
+function fetchGoogleDocTextForAi_(url) {
+  var match = String(url || '').match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
+  if (!match) throw new Error('Google DocsのURL形式が正しくありません。');
+  var docId = match[1];
+  var exportUrl = 'https://docs.google.com/document/d/' + docId + '/export?format=txt';
+
+  var res = UrlFetchApp.fetch(exportUrl, { method: 'get', muteHttpExceptions: true, followRedirects: true });
+  var code = res.getResponseCode();
+  if (code < 200 || code >= 300) {
+    if (code === 403) throw new Error('Google Docsにアクセスできません。共有設定を確認してください。');
+    throw new Error('Google Docs取得エラー: HTTP ' + code);
+  }
+  var text = res.getContentText() || '';
+  if (!text.trim()) throw new Error('文字起こしテキストが空です。');
+  return text;
+}
+
+function analyzeFirstInterviewTranscriptWithGemini_(transcript) {
+  var apiKey = getProperty('GEMINI_API_KEY') || getProperty('GOOGLE_GENAI_API_KEY');
+  if (!apiKey) throw new Error('GEMINI_API_KEY が Script Properties に設定されていません。');
+
+  var prompt = [
+    'あなたは優秀な採用担当者です。以下は1次面接の文字起こしテキストです。',
+    'このテキストを丁寧に読み込み、以下の評価項目を"できる限り詳細に"埋めてください。',
+    '判断できない・情報が不足している項目は空文字列 "" にしてください。',
+    '',
+    '【重要な記述ルール】',
+    '- 各評価コメントは最低でも3〜5文程度で、具体的なエピソードや発言を引用しながら詳細に記述してください。',
+    '- 「〜と感じた」のような曖昧な表現ではなく、面接内での具体的な発言内容や行動を根拠として記述してください。',
+    '- 評価の結論だけでなく、「なぜそう評価したか」の理由も必ず含めてください。',
+    '- 良い点と懸念点の両方があれば、両方記述してください。',
+    '',
+    '必ず以下のJSON形式のみで返答してください（余分な説明文・マークダウン記法は不要です）：',
+    '{',
+    '  "grade": "大学名と学年（例: 東京大学 3年、慶應義塾大学 M1など）。面接内で言及があれば記載。",',
+    '  "graduate_year": "卒業予定年（例: 2026年）。面接内で言及があれば記載。",',
+    '  "motivation": "原動力の強さと方向性（軸・主体性）についての詳細な評価。何が本人を動かしているか、将来のビジョンや軸は明確か、主体的に行動した経験はあるか等を、面接中の具体的な発言を引用しながら3〜5文以上で記述。",',
+    '  "motivation_score": "1〜5の整数。原動力の強さと方向性のスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い",',
+    '  "grit": "グリット力（粘り強さ・やり抜く力）についての詳細な評価。困難に直面した際の対応や、長期間コミットした経験、挫折からの立ち直りなどを、面接中の具体的なエピソードを引用しながら3〜5文以上で記述。",',
+    '  "grit_score": "1〜5の整数。グリット力のスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い",',
+    '  "client_aptitude": "クライアントワーク適性についての詳細な評価。対人コミュニケーション力、傾聴力、相手のニーズを汲み取る力、プレゼン・報告の経験などを、面接中の具体的な発言やエピソードを引用しながら3〜5文以上で記述。",',
+    '  "client_aptitude_score": "1〜5の整数。クライアントワーク適性のスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い",',
+    '  "intelligence_ai": "地頭の良さとAIへの感度・関心についての詳細な評価。論理的思考力、構造的な説明力、AIツールの活用経験や学習意欲などを、面接中の具体的な発言を引用しながら3〜5文以上で記述。",',
+    '  "intelligence_ai_score": "1〜5の整数。地頭とAIへの感度のスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い",',
+    '  "vexum_fit": "VEXUM（AI活用コンサルティング会社）へのカルチャーフィットについての詳細な評価。スタートアップ志向、成長意欲、チームワーク、VEXUMの事業への共感度などを、面接中の具体的な発言を引用しながら3〜5文以上で記述。",',
+    '  "vexum_fit_score": "1〜5の整数。VEXUMカルチャーフィットのスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い"',
+    '}',
+    '',
+    '面接の文字起こし：',
+    '---',
+    String(transcript || '').slice(0, 30000),
+    '---'
+  ].join('\n');
+
+  var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + encodeURIComponent(apiKey);
+  var response = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    muteHttpExceptions: true,
+    payload: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.3, maxOutputTokens: 4096 }
+    })
+  });
+
+  if (response.getResponseCode() < 200 || response.getResponseCode() >= 300) {
+    throw new Error('Gemini APIエラー: HTTP ' + response.getResponseCode());
+  }
+
+  var geminiData = JSON.parse(response.getContentText());
+  var rawText = '';
+  try {
+    rawText = geminiData.candidates[0].content.parts[0].text || '';
+  } catch (e) {
+    throw new Error('Geminiの応答形式が不正です。');
+  }
+  var jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error('Gemini応答からJSONを抽出できませんでした。');
+  return JSON.parse(jsonMatch[0]);
+}
+
+function applyAiEvaluationToApplicantRow(sheet, rowNum, colIndex, ai) {
+  if (!ai) return;
+
+  var textKeys = [
+    'grade', 'graduate_year',
+    'motivation', 'grit', 'client_aptitude', 'intelligence_ai', 'vexum_fit'
+  ];
+  for (var i = 0; i < textKeys.length; i++) {
+    var key = textKeys[i];
+    if (colIndex[key] !== undefined && ai[key] !== undefined && ai[key] !== null && String(ai[key]).trim() !== '') {
+      sheet.getRange(rowNum, colIndex[key] + 1).setValue(String(ai[key]));
+    }
+  }
+
+  var scoreKeys = [
+    'motivation_score', 'grit_score', 'client_aptitude_score', 'intelligence_ai_score', 'vexum_fit_score'
+  ];
+  for (var s = 0; s < scoreKeys.length; s++) {
+    var scoreKey = scoreKeys[s];
+    if (colIndex[scoreKey] !== undefined && ai[scoreKey] !== undefined && ai[scoreKey] !== null && String(ai[scoreKey]).trim() !== '') {
+      var scoreNum = parseInt(String(ai[scoreKey]), 10);
+      if (!isNaN(scoreNum)) {
+        if (scoreNum < 1) scoreNum = 1;
+        if (scoreNum > 5) scoreNum = 5;
+        sheet.getRange(rowNum, colIndex[scoreKey] + 1).setValue(scoreNum);
+      }
+    }
+  }
+}
+
+function buildFinalScheduleLinksForApplicant_(applicantId) {
+  var applicants = getApplicants();
+  var applicant = null;
+  for (var i = 0; i < applicants.length; i++) {
+    if (String(applicants[i].id).trim() === String(applicantId).trim()) {
+      applicant = applicants[i];
+      break;
+    }
+  }
+  if (!applicant) return [];
+
+  var baseUrl = getProperty('FINAL_SCHEDULE_BASE_URL') || getProperty('APP_BASE_URL') || getProperty('PORTAL_URL');
+  if (!baseUrl) return [];
+  baseUrl = String(baseUrl).replace(/\/+$/, '');
+
+  var interviewers = [
+    { label: '担当者A', email: getProperty('FINAL_INTERVIEWER_A') || getProperty('NEXT_PUBLIC_FINAL_INTERVIEWER_A') || '' },
+    { label: '担当者B', email: getProperty('FINAL_INTERVIEWER_B') || getProperty('NEXT_PUBLIC_FINAL_INTERVIEWER_B') || '' },
+    { label: '担当者C', email: getProperty('FINAL_INTERVIEWER_C') || getProperty('NEXT_PUBLIC_FINAL_INTERVIEWER_C') || '' },
+    { label: '担当者D', email: getProperty('FINAL_INTERVIEWER_D') || getProperty('NEXT_PUBLIC_FINAL_INTERVIEWER_D') || '' },
+    { label: '担当者E', email: getProperty('FINAL_INTERVIEWER_E') || getProperty('NEXT_PUBLIC_FINAL_INTERVIEWER_E') || '' },
+    { label: '担当者F', email: getProperty('FINAL_INTERVIEWER_F') || getProperty('NEXT_PUBLIC_FINAL_INTERVIEWER_F') || '' }
+  ].filter(function(p) { return p.email; });
+  if (!interviewers.length) return [];
+
+  var region = String(applicant.region || '');
+  var isEast = ['北海道', '東北', '関東'].some(function(area) { return region.indexOf(area) !== -1; });
+  var targetInterviewers = interviewers.filter(function(p) {
+    if (isEast) return p.label === '担当者A' || p.label === '担当者B';
+    return p.label !== '担当者A' && p.label !== '担当者B';
+  });
+  if (!targetInterviewers.length) targetInterviewers = interviewers;
+
+  var areaLabel = isEast ? '北海道・東北・関東エリア' : 'その他エリア';
+  var interviewerEmails = targetInterviewers.map(function(p) { return p.email; }).join(',');
+  var interviewerNames = targetInterviewers.map(function(p) { return String(p.email).split('@')[0]; }).join(' / ');
+
+  var url = baseUrl + '/schedule/final'
+    + '?interviewer_emails=' + encodeURIComponent(interviewerEmails)
+    + '&applicant_id=' + encodeURIComponent(String(applicant.id || ''))
+    + '&name=' + encodeURIComponent(String(applicant.name || ''))
+    + '&email=' + encodeURIComponent(String(applicant.email || ''));
+
+  return [{
+    label: areaLabel + ' (' + interviewerNames + ')',
+    url: url,
+    areaLabel: areaLabel
+  }];
 }
 
 function openEvaluationModal(triggerId, applicantId) {
