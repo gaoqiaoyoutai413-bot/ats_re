@@ -264,7 +264,37 @@ function getAdMediaReport() {
   }
 
   var ss = SpreadsheetApp.openById(spreadsheetId);
-  var sheet = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
+  var sheet = null;
+  if (!sheetName) {
+    sheet = ss.getSheets()[0];
+  } else {
+    // 1) 完全一致
+    sheet = ss.getSheetByName(sheetName);
+    // 2) 前後空白を除去して一致（半角/全角スペース）
+    if (!sheet) {
+      var target = String(sheetName).replace(/^[\s　]+|[\s　]+$/g, '');
+      var sheets = ss.getSheets();
+      for (var si = 0; si < sheets.length; si++) {
+        var cand = String(sheets[si].getName()).replace(/^[\s　]+|[\s　]+$/g, '');
+        if (cand === target) {
+          sheet = sheets[si];
+          break;
+        }
+      }
+    }
+    // 3) それでも見つからない場合は空白無視で一致
+    if (!sheet) {
+      var targetNoSpace = String(sheetName).replace(/[\s　]/g, '');
+      var sheets2 = ss.getSheets();
+      for (var sj = 0; sj < sheets2.length; sj++) {
+        var candNoSpace = String(sheets2[sj].getName()).replace(/[\s　]/g, '');
+        if (candNoSpace === targetNoSpace) {
+          sheet = sheets2[sj];
+          break;
+        }
+      }
+    }
+  }
   if (!sheet) {
     var available = ss.getSheets().map(function(s) { return s.getName(); }).join(', ');
     throw new Error('指定シートが見つかりません: ' + sheetName + ' / 利用可能: ' + available);
