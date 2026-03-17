@@ -10,17 +10,48 @@ interface Applicant {
     status: string;
     created_at?: string;
     attributes?: string;
+    interview_date?: string;
+    final_interview_date?: string;
 }
 
 interface AttributeStat {
     attribute: string;
+    applicants: number;
+    firstInterviewed: number;
+    finalInterviewed: number;
     hired: number;
     failed: number;
-    total: number;
+    hireRate: number;
+    firstPassRate: number;
+    finalPassRate: number;
+    recentApplicants: number;
+    recentHired: number;
+    recentHireRate: number;
 }
 
 const HIRED_STATUSES = new Set(["社員情報登録中", "研修開始待ち", "研修中", "常駐前"]);
 const FAILED_STATUSES = new Set(["1次不合格", "最終不合格"]);
+const AFTER_FIRST_RESULT_STATUSES = new Set([
+    "1次面接待ち",
+    "最終面接調整中",
+    "最終面接待ち",
+    "最終不合格",
+    "最終前連絡不能",
+    "1次不合格",
+    "社員情報登録中",
+    "研修開始待ち",
+    "研修中",
+    "常駐前"
+]);
+const FINAL_INTERVIEW_STATUSES = new Set([
+    "最終面接待ち",
+    "最終不合格",
+    "最終前連絡不能",
+    "社員情報登録中",
+    "研修開始待ち",
+    "研修中",
+    "常駐前"
+]);
 
 function parseAttributes(raw: unknown): string[] {
     if (Array.isArray(raw)) {
@@ -49,6 +80,27 @@ function isCurrentMonth(createdAt?: string): boolean {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
 }
 
+function isInRecentMonths(createdAt?: string, monthCount = 3): boolean {
+    if (!createdAt) return false;
+    const d = new Date(createdAt);
+    if (Number.isNaN(d.getTime())) return false;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() - (monthCount - 1), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return d >= start && d < end;
+}
+
+function hasValidDate(value: unknown): boolean {
+    if (!value) return false;
+    const d = new Date(String(value));
+    return !Number.isNaN(d.getTime());
+}
+
+function pct(num: number, den: number): number {
+    if (!den) return 0;
+    return (num / den) * 100;
+}
+
 function StatCard({
     title,
     value,
@@ -71,6 +123,7 @@ export default function AttributeSummaryPage() {
     const [rows, setRows] = useState<Applicant[]>([]);
     const [loading, setLoading] = useState(true);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [targetByAttribute, setTargetByAttribute] = useState<Record<string, string>>({});
 
     const fetchData = useCallback(async () => {
         setLoading(true);
@@ -101,46 +154,127 @@ export default function AttributeSummaryPage() {
     }, []);
 
     const scopedRows = useMemo(() => rows.filter((r) => isCurrentMonth(r.created_at)), [rows]);
+    const recentRows = useMemo(() => rows.filter((r) => isInRecentMonths(r.created_at, 3)), [rows]);
 
     const stats = useMemo(() => {
-        const map = new Map<string, AttributeStat>();
+        const currentMap = new Map<string, {
+            applicants: number;
+            firstInterviewed: number;
+            finalInterviewed: number;
+            hired: number;
+            failed: number;
+        }>();
+        const recentMap = new Map<string, { applicants: number; hired: number }>();
         let totalHired = 0;
         let totalFailed = 0;
 
         scopedRows.forEach((row) => {
             const attrs = parseAttributes(row.attributes);
             const normalized = attrs.length ? Array.from(new Set(attrs)) : ["未設定"];
-            const isHired = HIRED_STATUSES.has(String(row.status || "").trim());
-            const isFailed = FAILED_STATUSES.has(String(row.status || "").trim());
+            const status = String(row.status || "").trim();
+            const isHired = HIRED_STATUSES.has(status);
+            const isFailed = FAILED_STATUSES.has(status);
+            const hasFirst = hasValidDate(row.interview_date) || AFTER_FIRST_RESULT_STATUSES.has(status);
+            const hasFinal = hasValidDate(row.final_interview_date) || FINAL_INTERVIEW_STATUSES.has(status);
 
             if (isHired) totalHired += 1;
             if (isFailed) totalFailed += 1;
 
             normalized.forEach((attr) => {
                 const key = attr || "未設定";
-                if (!map.has(key)) {
-                    map.set(key, { attribute: key, hired: 0, failed: 0, total: 0 });
+                if (!currentMap.has(key)) {
+                    currentMap.set(key, {
+                        applicants: 0,
+                        firstInterviewed: 0,
+                        finalInterviewed: 0,
+                        hired: 0,
+                        failed: 0
+                    });
                 }
-                const item = map.get(key)!;
-                item.total += 1;
+                const item = currentMap.get(key)!;
+                item.applicants += 1;
+                if (hasFirst) item.firstInterviewed += 1;
+                if (hasFinal) item.finalInterviewed += 1;
                 if (isHired) item.hired += 1;
                 if (isFailed) item.failed += 1;
             });
         });
 
-        const list = Array.from(map.values()).sort((a, b) => {
+        recentRows.forEach((row) => {
+            const attrs = parseAttributes(row.attributes);
+            const normalized = attrs.length ? Array.from(new Set(attrs)) : ["未設定"];
+            const status = String(row.status || "").trim();
+            const isHired = HIRED_STATUSES.has(status);
+
+            normalized.forEach((attr) => {
+                const key = attr || "未設定";
+                if (!recentMap.has(key)) {
+                    recentMap.set(key, { applicants: 0, hired: 0 });
+                }
+                const item = recentMap.get(key)!;
+                item.applicants += 1;
+                if (isHired) item.hired += 1;
+            });
+        });
+
+        const allAttrs = new Set<string>([
+            ...Array.from(currentMap.keys()),
+            ...Array.from(recentMap.keys())
+        ]);
+
+        const list: AttributeStat[] = Array.from(allAttrs).map((attr) => {
+            const current = currentMap.get(attr) || {
+                applicants: 0,
+                firstInterviewed: 0,
+                finalInterviewed: 0,
+                hired: 0,
+                failed: 0
+            };
+            const recent = recentMap.get(attr) || { applicants: 0, hired: 0 };
+            return {
+                attribute: attr,
+                applicants: current.applicants,
+                firstInterviewed: current.firstInterviewed,
+                finalInterviewed: current.finalInterviewed,
+                hired: current.hired,
+                failed: current.failed,
+                hireRate: pct(current.hired, current.applicants),
+                firstPassRate: pct(current.finalInterviewed, current.firstInterviewed),
+                finalPassRate: pct(current.hired, current.finalInterviewed),
+                recentApplicants: recent.applicants,
+                recentHired: recent.hired,
+                recentHireRate: pct(recent.hired, recent.applicants)
+            };
+        }).sort((a, b) => {
             if (b.hired !== a.hired) return b.hired - a.hired;
             if (b.failed !== a.failed) return b.failed - a.failed;
-            return b.total - a.total;
+            return b.applicants - a.applicants;
         });
 
         return {
             list,
             applicantsInMonth: scopedRows.length,
             totalHired,
-            totalFailed
+            totalFailed,
+            monthHireRate: pct(totalHired, scopedRows.length)
         };
-    }, [scopedRows]);
+    }, [scopedRows, recentRows]);
+
+    const simulationRows = useMemo(() => {
+        return stats.list.map((row) => {
+            const targetRaw = targetByAttribute[row.attribute];
+            const target = parseInt(targetRaw || "0", 10);
+            const safeTarget = Number.isNaN(target) || target < 0 ? 0 : target;
+            const baseRate = row.recentHireRate > 0 ? row.recentHireRate : row.hireRate;
+            const requiredApplicants = baseRate > 0 ? Math.ceil(safeTarget / (baseRate / 100)) : null;
+            return {
+                ...row,
+                targetHires: safeTarget,
+                requiredApplicants,
+                baseRate
+            };
+        });
+    }, [stats.list, targetByAttribute]);
 
     return (
         <div className="min-h-screen bg-[#F8FAFC]">
@@ -195,7 +329,8 @@ export default function AttributeSummaryPage() {
                                 title="属性レポートの使い方"
                                 steps={[
                                     "対象は今月応募（created_atが今月）の応募者です",
-                                    "属性ごとに採用数・不合格数・対象人数を表示します",
+                                    "属性ごとに応募数・ファネル通過・採用数・不合格数を表示します",
+                                    "直近3ヶ月の採用率を使って、今月の必要応募数を試算できます",
                                     "採用は『社員情報登録中/研修開始待ち/研修中/常駐前』として集計します",
                                     "不合格は『1次不合格/最終不合格』として集計します"
                                 ]}
@@ -216,6 +351,11 @@ export default function AttributeSummaryPage() {
                             <StatCard title="今月採用数" value={stats.totalHired} color="bg-emerald-500" />
                             <StatCard title="今月不合格数" value={stats.totalFailed} color="bg-rose-500" />
                         </div>
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-6">
+                            <p className="text-sm font-black text-gray-900">今月採用率</p>
+                            <p className="text-2xl font-black text-blue-600 mt-1">{stats.monthHireRate.toFixed(1)}%</p>
+                            <p className="text-xs text-gray-500 mt-1">採用率 = 今月採用数 / 今月応募者数</p>
+                        </div>
 
                         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                             <div className="px-5 py-4 border-b border-gray-100">
@@ -223,28 +363,95 @@ export default function AttributeSummaryPage() {
                                 <p className="text-xs text-gray-500 mt-1">集計基準: created_at が今月の応募者</p>
                             </div>
                             <div className="overflow-x-auto">
-                                <table className="w-full min-w-[620px]">
+                                <table className="w-full min-w-[980px]">
                                     <thead>
                                         <tr className="bg-gray-50">
                                             <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">属性</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">応募数</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">1次実施</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">最終実施</th>
                                             <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">採用数</th>
                                             <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">不合格数</th>
-                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">対象人数</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">採用率</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">1次→最終率</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">最終→採用率</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {stats.list.length === 0 ? (
                                             <tr>
-                                                <td colSpan={4} className="px-4 py-10 text-center text-sm text-gray-400">
+                                                <td colSpan={9} className="px-4 py-10 text-center text-sm text-gray-400">
                                                     今月対象のデータがありません
                                                 </td>
                                             </tr>
                                         ) : stats.list.map((item) => (
                                             <tr key={item.attribute} className="border-t border-gray-100">
                                                 <td className="px-4 py-3 text-sm font-semibold text-gray-900">{item.attribute}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{item.applicants}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{item.firstInterviewed}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{item.finalInterviewed}</td>
                                                 <td className="px-4 py-3 text-sm text-right font-bold text-emerald-600">{item.hired}</td>
                                                 <td className="px-4 py-3 text-sm text-right font-bold text-rose-600">{item.failed}</td>
-                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{item.total}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-bold text-blue-600">{item.hireRate.toFixed(1)}%</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{item.firstPassRate.toFixed(1)}%</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{item.finalPassRate.toFixed(1)}%</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mt-6">
+                            <div className="px-5 py-4 border-b border-gray-100">
+                                <p className="text-sm font-black text-gray-900">採用目標シミュレーション</p>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    直近3ヶ月採用率（なければ今月採用率）を使って、目標採用数に必要な応募数を試算
+                                </p>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full min-w-[820px]">
+                                    <thead>
+                                        <tr className="bg-gray-50">
+                                            <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">属性</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">直近3ヶ月応募数</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">直近3ヶ月採用数</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">採用率(基準)</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">今月目標採用数</th>
+                                            <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">必要応募数(試算)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {simulationRows.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-400">
+                                                    シミュレーション対象データがありません
+                                                </td>
+                                            </tr>
+                                        ) : simulationRows.map((row) => (
+                                            <tr key={`sim-${row.attribute}`} className="border-t border-gray-100">
+                                                <td className="px-4 py-3 text-sm font-semibold text-gray-900">{row.attribute}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{row.recentApplicants}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">{row.recentHired}</td>
+                                                <td className="px-4 py-3 text-sm text-right font-bold text-blue-600">{row.baseRate.toFixed(1)}%</td>
+                                                <td className="px-4 py-3 text-sm text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        value={targetByAttribute[row.attribute] || ""}
+                                                        onChange={(e) =>
+                                                            setTargetByAttribute((prev) => ({
+                                                                ...prev,
+                                                                [row.attribute]: e.target.value
+                                                            }))
+                                                        }
+                                                        className="w-20 text-right border border-gray-200 rounded-lg px-2 py-1 text-sm font-semibold"
+                                                        placeholder="0"
+                                                    />
+                                                </td>
+                                                <td className="px-4 py-3 text-sm text-right font-black text-gray-900">
+                                                    {row.requiredApplicants === null ? "-" : row.requiredApplicants}
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>
