@@ -1962,6 +1962,224 @@ function sendBackfillFirstInterviewReminders(hoursThreshold, includeAlreadySent)
   return { totalCandidates: rows.length, sent: sentCount, includeAlreadySent: !!includeAlreadySent };
 }
 
+/**
+ * 毎晩22:00に実行する想定:
+ * 翌日の1次面接/最終面接の予定をSlackへ通知する
+ * - 1次: SLACK_FIRST_INTERVIEW_CHANNEL
+ * - 最終: SLACK_FINAL_INTERVIEW_CHANNEL
+ */
+function cronNotifyTomorrowInterviews() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return { firstCount: 0, finalCount: 0 };
+
+  var headers = data[0];
+  var idx = {};
+  headers.forEach(function(h, i) { idx[String(h || '').trim()] = i; });
+
+  function val(row, key) {
+    var i = idx[key];
+    return i === undefined ? '' : row[i];
+  }
+
+  // 1次チャンネル未設定時は最終チャンネルへフォールバック
+  var firstChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  var finalChannel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+
+  var tomorrowStart = new Date(Utilities.formatDate(new Date(Date.now() + 24 * 60 * 60 * 1000), 'Asia/Tokyo', 'yyyy-MM-dd') + 'T00:00:00+09:00');
+  var tomorrowEnd = new Date(tomorrowStart.getTime() + 24 * 60 * 60 * 1000);
+
+  function isTomorrowJst(v) {
+    if (!v) return false;
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return false;
+    return d.getTime() >= tomorrowStart.getTime() && d.getTime() < tomorrowEnd.getTime();
+  }
+
+  var firstRows = [];
+  var finalRows = [];
+  for (var r = 1; r < data.length; r++) {
+    var row = data[r];
+    if (isTomorrowJst(val(row, 'interview_date'))) {
+      firstRows.push({
+        id: val(row, 'id'),
+        name: val(row, 'name'),
+        interviewer: val(row, 'assignee_email'),
+        time: val(row, 'interview_date'),
+        meet: val(row, 'meet_url')
+      });
+    }
+    if (isTomorrowJst(val(row, 'final_interview_date'))) {
+      finalRows.push({
+        id: val(row, 'id'),
+        name: val(row, 'name'),
+        interviewer: val(row, 'final_assignee_email'),
+        time: val(row, 'final_interview_date'),
+        meet: val(row, 'final_meet_url')
+      });
+    }
+  }
+
+  function formatTime(v) {
+    if (!v) return '-';
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return String(v);
+    return Utilities.formatDate(d, 'Asia/Tokyo', 'yyyy/MM/dd(EEE) HH:mm');
+  }
+
+  function buildText(title, rows) {
+    if (!rows.length) return '明日の予定はありません。';
+    var lines = ['*' + title + '*', '対象件数: ' + rows.length + '件', ''];
+    for (var i = 0; i < rows.length; i++) {
+      var it = rows[i];
+      lines.push(
+        (i + 1) + '. *' + (it.name || '-') + '*',
+        '担当: `' + (it.interviewer || '-') + '`',
+        '時間: `' + formatTime(it.time) + '`',
+        'Meet: ' + (it.meet || '-'),
+        'ID: `' + (it.id || '-') + '`',
+        ''
+      );
+    }
+    return lines.join('\n');
+  }
+
+  if (firstChannel) {
+    var firstRes = sendSlackRequest('chat.postMessage', {
+      channel: firstChannel,
+      text: '【明日の1次面接リマインド】',
+      blocks: [
+        { type: 'header', text: { type: 'plain_text', text: '📅 明日の1次面接リマインド', emoji: true } },
+        { type: 'section', text: { type: 'mrkdwn', text: buildText('1次面接予定', firstRows) } }
+      ]
+    });
+    Logger.log('[cronNotifyTomorrowInterviews] first notify response=' + JSON.stringify(firstRes));
+  } else {
+    Logger.log('[cronNotifyTomorrowInterviews] skip first notify: channel not configured');
+  }
+
+  if (finalChannel) {
+    var finalRes = sendSlackRequest('chat.postMessage', {
+      channel: finalChannel,
+      text: '【明日の最終面接リマインド】',
+      blocks: [
+        { type: 'header', text: { type: 'plain_text', text: '📅 明日の最終面接リマインド', emoji: true } },
+        { type: 'section', text: { type: 'mrkdwn', text: buildText('最終面接予定', finalRows) } }
+      ]
+    });
+    Logger.log('[cronNotifyTomorrowInterviews] final notify response=' + JSON.stringify(finalRes));
+  } else {
+    Logger.log('[cronNotifyTomorrowInterviews] skip final notify: channel not configured');
+  }
+
+  Logger.log('[cronNotifyTomorrowInterviews] first=' + firstRows.length + ' final=' + finalRows.length);
+  return { firstCount: firstRows.length, finalCount: finalRows.length, sentFirst: !!firstChannel, sentFinal: !!finalChannel };
+}
+
+/**
+ * テスト用: 明日面接リマインドを今すぐ手動実行
+ */
+function testNotifyTomorrowInterviewsNow() {
+  var result = cronNotifyTomorrowInterviews();
+  Logger.log('[testNotifyTomorrowInterviewsNow] ' + JSON.stringify(result));
+  return result;
+}
+
+/**
+ * テスト用: 1回だけ実行される単発トリガーを作成
+ * 例) scheduleOneTimeTomorrowReminderTest(1) -> 1分後に1回だけ実行
+ */
+function scheduleOneTimeTomorrowReminderTest(minutesFromNow) {
+  var mins = parseInt(minutesFromNow || '1', 10);
+  if (isNaN(mins) || mins < 1) mins = 1;
+
+  var runAt = new Date(Date.now() + mins * 60 * 1000);
+  var trigger = ScriptApp.newTrigger('cronNotifyTomorrowInterviews')
+    .timeBased()
+    .at(runAt)
+    .create();
+
+  var info = {
+    message: '単発トリガーを作成しました',
+    handler: 'cronNotifyTomorrowInterviews',
+    runAt: runAt.toISOString(),
+    triggerId: trigger.getUniqueId()
+  };
+  Logger.log('[scheduleOneTimeTomorrowReminderTest] ' + JSON.stringify(info));
+  return info;
+}
+
+/**
+ * 毎日22:00(JST)の定期トリガーを作成（重複トリガーは削除して1本化）
+ */
+function ensureDailyTomorrowInterviewReminderTrigger() {
+  var handler = 'cronNotifyTomorrowInterviews';
+  var triggers = ScriptApp.getProjectTriggers();
+  var deleted = 0;
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === handler) {
+      ScriptApp.deleteTrigger(triggers[i]);
+      deleted++;
+    }
+  }
+
+  var trigger = ScriptApp.newTrigger(handler)
+    .timeBased()
+    .atHour(22)
+    .everyDays(1)
+    .inTimezone('Asia/Tokyo')
+    .create();
+
+  var result = {
+    handler: handler,
+    deleted: deleted,
+    createdTriggerId: trigger.getUniqueId(),
+    timezone: 'Asia/Tokyo',
+    hour: 22
+  };
+  Logger.log('[ensureDailyTomorrowInterviewReminderTrigger] ' + JSON.stringify(result));
+  return result;
+}
+
+/**
+ * 前日リマインドの設定状態を診断
+ */
+function diagnoseTomorrowInterviewReminder() {
+  var handler = 'cronNotifyTomorrowInterviews';
+  var triggers = [];
+  try {
+    triggers = ScriptApp.getProjectTriggers()
+      .filter(function(t) { return t.getHandlerFunction() === handler; })
+      .map(function(t) {
+        return {
+          eventType: String(t.getEventType()),
+          triggerSource: String(t.getTriggerSource()),
+          uniqueId: t.getUniqueId()
+        };
+      });
+  } catch (e) {
+    triggers = [{ error: e.toString() }];
+  }
+
+  var firstChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL');
+  var finalChannel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+
+  var diag = {
+    hasDailyTrigger: triggers.length > 0 && !triggers[0].error,
+    triggerCount: triggers.length,
+    triggers: triggers,
+    firstChannelConfigured: !!firstChannel,
+    finalChannelConfigured: !!finalChannel,
+    firstChannel: firstChannel || '未設定',
+    finalChannel: finalChannel || '未設定',
+    now: new Date().toISOString()
+  };
+  Logger.log('[diagnoseTomorrowInterviewReminder] ' + JSON.stringify(diag));
+  return diag;
+}
+
 // ─────────────────────────────────────────────────────────────
 // 最終面接結果 Slackモーダルインタラクション＆1時間後通知
 // ─────────────────────────────────────────────────────────────
@@ -2084,6 +2302,11 @@ function handleSlackInteraction(payload) {
         return openEvaluationModal(payload.trigger_id, applicantId);
       }
     } else if (payload.type === 'view_submission') {
+      var dedupe = reserveSlackViewSubmission_(payload);
+      if (dedupe.isDuplicate) {
+        Logger.log('[handleSlackInteraction] duplicate view_submission skipped key=' + dedupe.key);
+        return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
+      }
       if (payload.view.callback_id === 'modal_evaluate_first') {
         return processFirstEvaluationSubmission(payload);
       }
@@ -2095,6 +2318,28 @@ function handleSlackInteraction(payload) {
   } catch (e) {
     Logger.log('[handleSlackInteraction] error: ' + e);
     return ContentService.createTextOutput(e.toString());
+  }
+}
+
+function reserveSlackViewSubmission_(payload) {
+  var view = (payload && payload.view) ? payload.view : {};
+  var callbackId = String(view.callback_id || '');
+  var viewId = String(view.id || '');
+  var viewHash = String(view.hash || '');
+  var metadata = String(view.private_metadata || '');
+  var userId = String((payload && payload.user && payload.user.id) || '');
+  var source = [callbackId, viewId, viewHash, metadata, userId].join('|');
+  var key = 'slack_view_submission:' + Utilities.base64EncodeWebSafe(source).replace(/=+$/, '');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(3000);
+  try {
+    var cache = CacheService.getScriptCache();
+    if (cache.get(key)) return { isDuplicate: true, key: key };
+    cache.put(key, '1', 60 * 30); // 30分間は同一submissionを拒否
+    return { isDuplicate: false, key: key };
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -2519,9 +2764,11 @@ function processEvaluationSubmission(payload) {
   }
 
   var applicantName = '不明';
+  var previousStatus = '';
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][idCol]) === String(applicantId)) {
       applicantName = data[i][headers.indexOf('name')];
+      previousStatus = statusCol > -1 ? String(data[i][statusCol] || '').trim() : '';
       if (statusCol > -1) sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
       sheet.getRange(i + 1, teamCol + 1).setValue(teamName);
       if (notesCol > -1) {
@@ -2567,22 +2814,26 @@ function processEvaluationSubmission(payload) {
     Logger.log('[processEvaluation] Rejection email sent: ' + JSON.stringify(emailResult));
   } else if (newStatus === '社員情報登録中') {
     // 採用（内定）の場合はオンボーディング処理（アカウント作成と内定メール送信）を自動実行
-    try {
-      var obResult = startOnboarding(applicantId, null, null);
-      Logger.log('[processEvaluation] Onboarding started from Slack: ' + JSON.stringify(obResult));
-      if (channel) {
-        sendSlackRequest('chat.postMessage', {
-          channel: channel,
-          text: "✅ *" + applicantName + "* さんのオンボーディング処理（アカウント作成・招待メール送信）が自動完了しました！"
-        });
-      }
-    } catch (obErr) {
-      Logger.log('[processEvaluation] Onboarding failed: ' + obErr.toString());
-      if (channel) {
-        sendSlackRequest('chat.postMessage', {
-          channel: channel,
-          text: "⚠️ *" + applicantName + "* さんのステータスは「社員情報登録中」に変更されましたが、オンボーディングメールの自動送信に失敗しました。\n`理由: " + obErr.toString() + "`\n必要に応じてダッシュボードから手動でオンボーディング処理を実行してください。"
-        });
+    if (previousStatus === '社員情報登録中') {
+      Logger.log('[processEvaluation] Skip onboarding because status already 社員情報登録中. applicantId=' + applicantId);
+    } else {
+      try {
+        var obResult = startOnboarding(applicantId, null, null);
+        Logger.log('[processEvaluation] Onboarding started from Slack: ' + JSON.stringify(obResult));
+        if (channel) {
+          sendSlackRequest('chat.postMessage', {
+            channel: channel,
+            text: "✅ *" + applicantName + "* さんのオンボーディング処理（アカウント作成・招待メール送信）が自動完了しました！"
+          });
+        }
+      } catch (obErr) {
+        Logger.log('[processEvaluation] Onboarding failed: ' + obErr.toString());
+        if (channel) {
+          sendSlackRequest('chat.postMessage', {
+            channel: channel,
+            text: "⚠️ *" + applicantName + "* さんのステータスは「社員情報登録中」に変更されましたが、オンボーディングメールの自動送信に失敗しました。\n`理由: " + obErr.toString() + "`\n必要に応じてダッシュボードから手動でオンボーディング処理を実行してください。"
+          });
+        }
       }
     }
   }

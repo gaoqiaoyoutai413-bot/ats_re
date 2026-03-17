@@ -1414,6 +1414,7 @@ export default function DashboardPage() {
                             { icon: <TrendingUp className="w-4 h-4" />, label: 'レポート', href: '/reports' },
                             { icon: <Target className="w-4 h-4" />, label: '月間目標設定', href: '/kpi' },
                             { icon: <BarChart3 className="w-4 h-4" />, label: '広告レポート', href: '/ad-media' },
+                            { icon: <BarChart3 className="w-4 h-4" />, label: '属性レポート', href: '/attributes' },
                         ].map(({ icon, label, href, active }) => (
                             <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-blue-500/20 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}>
                                 {icon}{label}

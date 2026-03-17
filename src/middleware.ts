@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 // 認証が必要な管理ページのパス
-const PROTECTED_PATHS = ['/', '/calendar', '/reports', '/kpi', '/ad-media'];
+const PROTECTED_PATHS = ['/', '/calendar', '/reports', '/kpi', '/ad-media', '/attributes'];
 
 export function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
@@ -26,5 +26,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-    matcher: ['/', '/calendar', '/reports', '/kpi', '/ad-media'],
+    matcher: ['/', '/calendar', '/reports', '/kpi', '/ad-media', '/attributes'],
 };
