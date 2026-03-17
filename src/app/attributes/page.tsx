@@ -81,6 +81,24 @@ function isCurrentMonth(createdAt?: string): boolean {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
 }
 
+function parseYearMonth(ym: string): { year: number; month: number } | null {
+    const m = String(ym || "").match(/^(\d{4})-(\d{2})$/);
+    if (!m) return null;
+    const year = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    if (Number.isNaN(year) || Number.isNaN(month) || month < 1 || month > 12) return null;
+    return { year, month };
+}
+
+function isTargetMonth(createdAt: string | undefined, targetYm: string): boolean {
+    if (!createdAt) return false;
+    const d = new Date(createdAt);
+    if (Number.isNaN(d.getTime())) return false;
+    const parsed = parseYearMonth(targetYm);
+    if (!parsed) return false;
+    return d.getFullYear() === parsed.year && d.getMonth() + 1 === parsed.month;
+}
+
 function isInRecentMonths(createdAt?: string, monthCount = 3): boolean {
     if (!createdAt) return false;
     const d = new Date(createdAt);
@@ -88,6 +106,18 @@ function isInRecentMonths(createdAt?: string, monthCount = 3): boolean {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth() - (monthCount - 1), 1);
     const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return d >= start && d < end;
+}
+
+function isInRecentMonthsFromTarget(createdAt: string | undefined, targetYm: string, monthCount = 3): boolean {
+    if (!createdAt) return false;
+    const d = new Date(createdAt);
+    if (Number.isNaN(d.getTime())) return false;
+    const parsed = parseYearMonth(targetYm);
+    if (!parsed) return false;
+    const targetStart = new Date(parsed.year, parsed.month - 1, 1);
+    const start = new Date(parsed.year, parsed.month - monthCount, 1);
+    const end = new Date(parsed.year, parsed.month, 1);
     return d >= start && d < end;
 }
 
@@ -125,6 +155,10 @@ export default function AttributeSummaryPage() {
     const [loading, setLoading] = useState(true);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [targetByAttribute, setTargetByAttribute] = useState<Record<string, string>>({});
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    });
 
     const fetchData = useCallback(async () => {
         setLoading(true);
@@ -150,12 +184,19 @@ export default function AttributeSummaryPage() {
     }, [fetchData]);
 
     const monthLabel = useMemo(() => {
-        const now = new Date();
-        return `${now.getFullYear()}年${now.getMonth() + 1}月`;
-    }, []);
+        const parsed = parseYearMonth(selectedMonth);
+        if (!parsed) return selectedMonth;
+        return `${parsed.year}年${parsed.month}月`;
+    }, [selectedMonth]);
 
-    const scopedRows = useMemo(() => rows.filter((r) => isCurrentMonth(r.created_at)), [rows]);
-    const recentRows = useMemo(() => rows.filter((r) => isInRecentMonths(r.created_at, 3)), [rows]);
+    const scopedRows = useMemo(
+        () => rows.filter((r) => isTargetMonth(r.created_at, selectedMonth)),
+        [rows, selectedMonth]
+    );
+    const recentRows = useMemo(
+        () => rows.filter((r) => isInRecentMonthsFromTarget(r.created_at, selectedMonth, 3)),
+        [rows, selectedMonth]
+    );
 
     const stats = useMemo(() => {
         const currentMap = new Map<string, {
@@ -331,9 +372,9 @@ export default function AttributeSummaryPage() {
                             <HelpButton
                                 title="属性レポートの使い方"
                                 steps={[
-                                    "対象は今月応募（created_atが今月）の応募者です",
+                                    "対象は選択月応募（created_atが対象月）の応募者です",
                                     "属性ごとに応募数・ファネル通過・採用数・不合格数を表示します",
-                                    "直近3ヶ月の採用率を使って、今月の必要応募数を試算できます",
+                                    "対象月より前3ヶ月の採用率を使って、対象月の必要応募数を試算できます",
                                     "採用は『社員情報登録中/研修開始待ち/研修中/常駐前』として集計します",
                                     "不合格は『1次不合格/最終不合格』として集計します"
                                 ]}
@@ -341,6 +382,16 @@ export default function AttributeSummaryPage() {
                         </div>
                         <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">{monthLabel} Attribute Outcome Summary</p>
                     </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-6">
+                    <label className="block text-xs font-bold text-gray-500 mb-2">対象月</label>
+                    <input
+                        type="month"
+                        value={selectedMonth}
+                        onChange={(e) => setSelectedMonth(e.target.value)}
+                        className="bg-white border border-gray-200 rounded-lg p-2.5 text-sm font-semibold text-gray-800"
+                    />
                 </div>
 
                 {loading ? (
@@ -357,7 +408,7 @@ export default function AttributeSummaryPage() {
                         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-6">
                             <p className="text-sm font-black text-gray-900">今月採用率</p>
                             <p className="text-2xl font-black text-blue-600 mt-1">{stats.monthHireRate.toFixed(1)}%</p>
-                            <p className="text-xs text-gray-500 mt-1">採用率 = 今月採用数 / 今月応募者数</p>
+                            <p className="text-xs text-gray-500 mt-1">採用率 = 対象月採用数 / 対象月応募者数</p>
                         </div>
 
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
@@ -396,7 +447,7 @@ export default function AttributeSummaryPage() {
                         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
                             <div className="px-5 py-4 border-b border-gray-100">
                                 <p className="text-sm font-black text-gray-900">属性別サマリー（{monthLabel}）</p>
-                                <p className="text-xs text-gray-500 mt-1">集計基準: created_at が今月の応募者</p>
+                                <p className="text-xs text-gray-500 mt-1">集計基準: created_at が対象月の応募者</p>
                             </div>
                             <div className="overflow-x-auto">
                                 <table className="w-full min-w-[980px]">
