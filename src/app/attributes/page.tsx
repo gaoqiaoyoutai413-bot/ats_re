@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3 } from "lucide-react";
 import { HelpButton } from "@/components/HelpButton";
+import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip } from "recharts";
 
 interface Applicant {
     id: string;
@@ -276,6 +277,8 @@ export default function AttributeSummaryPage() {
         });
     }, [stats.list, targetByAttribute]);
 
+    const topRowsForChart = useMemo(() => stats.list.slice(0, 8), [stats.list]);
+
     return (
         <div className="min-h-screen bg-[#F8FAFC]">
             <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
@@ -355,6 +358,39 @@ export default function AttributeSummaryPage() {
                             <p className="text-sm font-black text-gray-900">今月採用率</p>
                             <p className="text-2xl font-black text-blue-600 mt-1">{stats.monthHireRate.toFixed(1)}%</p>
                             <p className="text-xs text-gray-500 mt-1">採用率 = 今月採用数 / 今月応募者数</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+                            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5">
+                                <h3 className="text-sm font-black text-gray-800 mb-4">属性別 採用/不合格（上位8属性）</h3>
+                                <div className="h-72">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <BarChart data={topRowsForChart}>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                                            <XAxis dataKey="attribute" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
+                                            <YAxis tick={{ fontSize: 11 }} />
+                                            <Tooltip />
+                                            <Bar dataKey="hired" name="採用数" fill="#10b981" radius={[6, 6, 0, 0]} />
+                                            <Bar dataKey="failed" name="不合格数" fill="#f43f5e" radius={[6, 6, 0, 0]} />
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            </div>
+
+                            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5">
+                                <h3 className="text-sm font-black text-gray-800 mb-4">属性別 採用率（上位8属性）</h3>
+                                <div className="h-72">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <BarChart data={topRowsForChart}>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                                            <XAxis dataKey="attribute" tick={{ fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
+                                            <YAxis tick={{ fontSize: 11 }} unit="%" />
+                                            <Tooltip formatter={(value) => `${Number(value || 0).toFixed(1)}%`} />
+                                            <Bar dataKey="hireRate" name="採用率" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            </div>
                         </div>
 
                         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
