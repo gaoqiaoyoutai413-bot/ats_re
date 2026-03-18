@@ -13,10 +13,10 @@ const TEAMS_SHEET_NAME = 'Teams';
 
 // ─── ステータス・フェーズ定義（GAS側でも共通化） ─────────────────
 const STATUS_GROUPS = {
-  PHASE_B: ['社員情報登録中', '研修開始待ち', '研修中', '常駐前'],
-  AFTER_1ST_PASS: ['最終面接調整中', '最終面接待ち', '最終不合格', '最終前連絡不能', '社員情報登録中', '研修開始待ち', '研修中', '常駐前'],
-  FINAL_RES: ['最終面接調整中', '最終面接待ち', '最終不合格', '最終前連絡不能', '社員情報登録中', '研修開始待ち', '研修中', '常駐前'],
-  FINAL_INTERVIEW: ['最終面接待ち', '最終不合格', '最終前連絡不能', '社員情報登録中', '研修開始待ち', '研修中', '常駐前']
+  PHASE_B: ['最終合格', '社員情報登録中', '研修開始待ち', '研修中', '常駐前'],
+  AFTER_1ST_PASS: ['最終面接調整中', '最終面接待ち', '最終合格', '最終不合格', '最終前連絡不能', '社員情報登録中', '研修開始待ち', '研修中', '常駐前'],
+  FINAL_RES: ['最終面接調整中', '最終面接待ち', '最終合格', '最終不合格', '最終前連絡不能', '社員情報登録中', '研修開始待ち', '研修中', '常駐前'],
+  FINAL_INTERVIEW: ['最終面接待ち', '最終合格', '最終不合格', '最終前連絡不能', '社員情報登録中', '研修開始待ち', '研修中', '常駐前']
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -399,7 +399,56 @@ function getAdMediaReport() {
 
 function createApplicant(applicant) {
   const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  const allValues = sheet.getDataRange().getValues();
+  const headers = allValues[0] || [];
+  const colIndex = {};
+  headers.forEach((h, i) => { colIndex[String(h || '').trim()] = i; });
+
   const id = 'APP-' + new Date().getTime();
+  const name = String(applicant.name || '').trim();
+  const phase1Statuses = ['1次面接調整中', '1次面接待ち', '最終面接調整中', '最終面接待ち', '最終合格', 'New', ''];
+
+  // 同名かつPhase1(選考中)が存在する場合は上書き更新
+  for (let i = 1; i < allValues.length; i++) {
+    const rowName = String(allValues[i][colIndex['name']] || '').trim();
+    const rowStatus = String(allValues[i][colIndex['status']] || '').trim();
+    if (rowName === name && phase1Statuses.includes(rowStatus)) {
+      const rowNum = i + 1;
+      const updates = {
+        'created_at': new Date(),
+        'name': applicant.name,
+        'roman_alphabet': applicant.roman_alphabet || '',
+        'email': applicant.email,
+        'phone': applicant.phone || '',
+        'region': applicant.region || '',
+        'recruiting_channel': applicant.recruiting_channel || '',
+        'status': '1次面接調整中',
+        'assignee_email': applicant.assignee_email || '',
+        'interview_date': '',
+        'meet_url': '',
+        'event_id': '',
+        'final_assignee_email': '',
+        'final_interview_date': '',
+        'final_meet_url': '',
+        'final_event_id': ''
+      };
+
+      let updatedCount = 0;
+      for (const [key, value] of Object.entries(updates)) {
+        if (colIndex[key] !== undefined) {
+          sheet.getRange(rowNum, colIndex[key] + 1).setValue(value);
+          updatedCount++;
+        }
+      }
+      SpreadsheetApp.flush();
+      Logger.log('[createApplicant] duplicate in phase1 overwritten row=' + rowNum + ' name=' + name);
+      const existingId = colIndex['id'] !== undefined ? String(allValues[i][colIndex['id']] || '').trim() : '';
+      return { id: existingId || id, status: 'overwritten', row: rowNum, updatedCount };
+    }
+  }
+
   sheet.appendRow([
     new Date(),
     id,
@@ -496,6 +545,12 @@ function updateApplicant(applicantId, data) {
   for (let i = 1; i < allValues.length; i++) {
     if (String(allValues[i][idCol]).trim() === String(applicantId).trim()) {
       const rowNum = i + 1; // シートは1始まり
+      const previousStatus = colIndex['status'] !== undefined
+        ? String(allValues[i][colIndex['status']] || '').trim()
+        : '';
+      const newStatus = data && data.status !== undefined && data.status !== null
+        ? String(data.status).trim()
+        : '';
 
       // ヘッダーに存在する列のみ更新（ハードコード廃止）
       const updates = {
@@ -533,8 +588,16 @@ function updateApplicant(applicantId, data) {
       }
 
       SpreadsheetApp.flush(); // 確実に書き込みを確定
+      var contractNotify = null;
+      if (newStatus === '最終合格' && previousStatus !== '最終合格') {
+        try {
+          contractNotify = notifyContractRequestByApplicantId(applicantId, null);
+        } catch (notifyErr) {
+          contractNotify = { success: false, error: notifyErr.toString() };
+        }
+      }
       Logger.log('[updateApplicant] 完了: ' + updatedCount + ' 列を更新しました (row=' + rowNum + ')');
-      return { status: 'updated', row: rowNum, updatedCount };
+      return { status: 'updated', row: rowNum, updatedCount, contractNotification: contractNotify };
     }
   }
 
@@ -1288,18 +1351,6 @@ function startOnboarding(applicantId, adminEmail, adminSlackId) {
     }
     var emailSent = emailResult.success;
 
-    notifyAccountant({
-      lastNameRomaji: lastNameRomaji,
-      firstNameRomaji: firstNameRomaji,
-      lastNameJa: lastNameJa,
-      firstNameJa: firstNameJa,
-      personalEmail: personalEmail,
-      workspaceEmail: email,
-      workspaceCreated: !!userCreated,
-      slackInvited: !!slackInvited,
-      loginEmailSent: emailSent
-    }, adminSlackId);
-
     logAction('オンボーディング完了', { email, name: fullNameJa, status: 'SUCCESS' });
     
     // リクエスト通り、オンボーディングが完了してもステータスは「社員情報登録中」のままとする
@@ -1424,6 +1475,52 @@ function sendRejectionEmail(applicantId) {
   }
 }
 
+function buildContractRequestDataFromApplicant_(targetObj) {
+  var fullNameJa = (targetObj['name'] || '').toString().trim();
+  var fullNameRomaji = (targetObj['roman_alphabet'] || '').toString().trim();
+  var personalEmail = (targetObj['email'] || '').toString().trim();
+
+  var partsJa = fullNameJa.split(/[\s　]+/);
+  var lastNameJa = partsJa[0] || '';
+  var firstNameJa = partsJa[1] || '';
+
+  var partsRomaji = fullNameRomaji.split(/[\s　]+/);
+  var lastNameRomaji = partsRomaji[0] || '';
+  var firstNameRomaji = partsRomaji[1] || '';
+
+  return {
+    lastNameRomaji: lastNameRomaji,
+    firstNameRomaji: firstNameRomaji,
+    lastNameJa: lastNameJa,
+    firstNameJa: firstNameJa,
+    personalEmail: personalEmail
+  };
+}
+
+function notifyContractRequestByApplicantId(applicantId, adminSlackId) {
+  var sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var colIndex = {};
+  for (var h = 0; h < headers.length; h++) colIndex[String(headers[h] || '').trim()] = h;
+
+  var targetObj = null;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][colIndex['id']]).trim() === String(applicantId).trim()) {
+      targetObj = {};
+      for (var j = 0; j < headers.length; j++) targetObj[headers[j]] = data[i][j];
+      break;
+    }
+  }
+  if (!targetObj) throw new Error('指定された応募者が見つかりません: ' + applicantId);
+
+  var payload = buildContractRequestDataFromApplicant_(targetObj);
+  var ok = notifyAccountant(payload, adminSlackId);
+  return { success: !!ok, applicant_id: applicantId };
+}
+
 function notifyAccountant(data, adminSlackId) {
   var accountantSlackId = adminSlackId || getProperty('ACCOUNTANT_SLACK_ID');
   if (!accountantSlackId) return false;
@@ -1432,11 +1529,11 @@ function notifyAccountant(data, adminSlackId) {
     var blocks = [
       {
         type: 'header',
-        text: { type: 'plain_text', text: '📝 【契約書送付依頼】新入社員オンボーディング完了', emoji: true }
+        text: { type: 'plain_text', text: '📝 【契約書送付依頼】最終合格', emoji: true }
       },
       {
         type: 'section',
-        text: { type: 'mrkdwn', text: '以下の新入社員のWorkspace等アカウント発行が完了しました。\n対象者へ契約書の送付手配をお願いいたします。' }
+        text: { type: 'mrkdwn', text: '以下の応募者が最終合格となりました。\n対象者へ契約書の送付手配をお願いいたします。' }
       },
       {
         type: 'section',
@@ -2703,7 +2800,7 @@ function openEvaluationModal(triggerId, applicantId) {
           "action_id": "act_result",
           "placeholder": { "type": "plain_text", "text": "選択してください" },
           "options": [
-            { "text": { "type": "plain_text", "text": "✅ 内定（社員情報登録へ進む）" }, "value": "社員情報登録中" },
+            { "text": { "type": "plain_text", "text": "✅ 最終合格（社員情報登録へ進む）" }, "value": "最終合格" },
             { "text": { "type": "plain_text", "text": "❌ 不合格" }, "value": "最終不合格" }
           ]
         },
@@ -2790,8 +2887,8 @@ function processEvaluationSubmission(payload) {
     });
   }
 
-  // チームリーダーにDM通知（採用の場合のみ）
-  if (teamName && newStatus === '社員情報登録中') {
+  // チームリーダーにDM通知（最終合格の場合のみ）
+  if (teamName && newStatus === '最終合格') {
     var teams = getTeams();
     for (var t = 0; t < teams.length; t++) {
       if (teams[t].name === teamName && teams[t].slackId) {
@@ -2805,6 +2902,16 @@ function processEvaluationSubmission(payload) {
         Logger.log('[processEvaluation] DM sent to team leader: ' + teams[t].slackId);
         break;
       }
+    }
+  }
+
+  // 最終合格時は契約書送付依頼をSlackへ送信
+  if (newStatus === '最終合格' && previousStatus !== '最終合格') {
+    try {
+      var contractRes = notifyContractRequestByApplicantId(applicantId, null);
+      Logger.log('[processEvaluation] Contract request sent: ' + JSON.stringify(contractRes));
+    } catch (contractErr) {
+      Logger.log('[processEvaluation] Contract request failed: ' + contractErr.toString());
     }
   }
 

@@ -72,6 +72,7 @@ const STATUS_CONFIG: Record<string, {
     '1次面接待ち': { phase: 'Phase A', column: '1次面接', sublabel: '待ち', color: 'bg-blue-50 text-blue-600 border-blue-100', icon: Calendar },
     '最終面接調整中': { phase: 'Phase A', column: '最終面接', sublabel: '調整中', color: 'bg-orange-50 text-orange-600 border-orange-100', icon: Clock },
     '最終面接待ち': { phase: 'Phase A', column: '最終面接', sublabel: '待ち', color: 'bg-sky-50 text-sky-600 border-sky-100', icon: Calendar },
+    '最終合格': { phase: 'Phase A', column: '最終面接', sublabel: '合格', color: 'bg-emerald-50 text-emerald-600 border-emerald-100', icon: CheckCircle },
 
     '社員情報登録中': { phase: 'Phase B', color: 'bg-gray-50 text-gray-600 border-gray-100', icon: User },
     '研修開始待ち': { phase: 'Phase B', color: 'bg-purple-50 text-purple-600 border-purple-100', icon: Timer },
