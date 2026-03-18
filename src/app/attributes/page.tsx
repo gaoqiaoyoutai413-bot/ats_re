@@ -40,6 +40,7 @@ const AFTER_FIRST_RESULT_STATUSES = new Set([
   "1次面接待ち",
   "最終面接調整中",
   "最終面接待ち",
+  "最終合格",
   "最終不合格",
   "最終前連絡不能",
   "1次不合格",
@@ -50,6 +51,7 @@ const AFTER_FIRST_RESULT_STATUSES = new Set([
 ]);
 const FINAL_INTERVIEW_STATUSES = new Set([
   "最終面接待ち",
+  "最終合格",
   "最終不合格",
   "最終前連絡不能",
   "社員情報登録中",
