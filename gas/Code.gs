@@ -569,6 +569,7 @@ function updateApplicant(applicantId, data) {
         'graduate_year':    data.graduate_year,
         'grade':            data.grade,
         'recruiting_channel': data.recruiting_channel,
+        'assigned_team':    data.assigned_team,
         'motivation_score':   data.motivation_score,
         'grit_score':         data.grit_score,
         'client_aptitude_score': data.client_aptitude_score,
@@ -588,16 +589,14 @@ function updateApplicant(applicantId, data) {
       }
 
       SpreadsheetApp.flush(); // 確実に書き込みを確定
-      var contractNotify = null;
-      if (newStatus === '最終合格' && previousStatus !== '最終合格') {
-        try {
-          contractNotify = notifyContractRequestByApplicantId(applicantId, null);
-        } catch (notifyErr) {
-          contractNotify = { success: false, error: notifyErr.toString() };
-        }
+      var transitionNotifications = null;
+      if (newStatus === '社員情報登録中' && previousStatus !== '社員情報登録中') {
+        transitionNotifications = notifyOnboardingTransitionByApplicantId_(applicantId, {
+          assignedTeam: data.assigned_team || ''
+        });
       }
       Logger.log('[updateApplicant] 完了: ' + updatedCount + ' 列を更新しました (row=' + rowNum + ')');
-      return { status: 'updated', row: rowNum, updatedCount, contractNotification: contractNotify };
+      return { status: 'updated', row: rowNum, updatedCount, transitionNotifications: transitionNotifications };
     }
   }
 
@@ -1497,7 +1496,7 @@ function buildContractRequestDataFromApplicant_(targetObj) {
   };
 }
 
-function notifyContractRequestByApplicantId(applicantId, adminSlackId) {
+function findApplicantById_(applicantId) {
   var sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
   if (!sheet) throw new Error('Applicants シートが見つかりません');
 
@@ -1506,19 +1505,62 @@ function notifyContractRequestByApplicantId(applicantId, adminSlackId) {
   var colIndex = {};
   for (var h = 0; h < headers.length; h++) colIndex[String(headers[h] || '').trim()] = h;
 
-  var targetObj = null;
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][colIndex['id']]).trim() === String(applicantId).trim()) {
-      targetObj = {};
+      var targetObj = {};
       for (var j = 0; j < headers.length; j++) targetObj[headers[j]] = data[i][j];
-      break;
+      return targetObj;
     }
   }
-  if (!targetObj) throw new Error('指定された応募者が見つかりません: ' + applicantId);
+  throw new Error('指定された応募者が見つかりません: ' + applicantId);
+}
 
+function notifyContractRequestByApplicantId(applicantId, adminSlackId) {
+  var targetObj = findApplicantById_(applicantId);
   var payload = buildContractRequestDataFromApplicant_(targetObj);
   var ok = notifyAccountant(payload, adminSlackId);
   return { success: !!ok, applicant_id: applicantId };
+}
+
+function notifyTeamLeaderByApplicantId(applicantId, assignedTeam, comment) {
+  var targetObj = findApplicantById_(applicantId);
+  var applicantName = String(targetObj['name'] || '').trim() || String(applicantId);
+  var teamName = String(assignedTeam || targetObj['assigned_team'] || '').trim();
+  if (!teamName) return { success: false, skipped: true, reason: 'assigned_team_not_set', applicant_id: applicantId };
+
+  var teams = getTeams();
+  var leaderSlackId = '';
+  for (var i = 0; i < teams.length; i++) {
+    if (String(teams[i].name || '').trim() === teamName && String(teams[i].slackId || '').trim()) {
+      leaderSlackId = String(teams[i].slackId || '').trim();
+      break;
+    }
+  }
+  if (!leaderSlackId) return { success: false, skipped: true, reason: 'leader_slack_id_not_found', team: teamName, applicant_id: applicantId };
+
+  var message = "🎉 *新メンバー配属のお知らせ*\n\n"
+    + "*" + applicantName + "* さんが *" + teamName + "* に配属予定となりました。\n"
+    + "ステータス: 社員情報登録中\n"
+    + (comment ? "コメント: " + comment : "");
+  var res = sendSlackRequest('chat.postMessage', { channel: leaderSlackId, text: message });
+  return { success: !!(res && res.ok), applicant_id: applicantId, team: teamName, leaderSlackId: leaderSlackId, slackResponse: res };
+}
+
+function notifyOnboardingTransitionByApplicantId_(applicantId, options) {
+  var opt = options || {};
+  var result = { applicant_id: applicantId };
+  try {
+    result.contractNotification = notifyContractRequestByApplicantId(applicantId, null);
+  } catch (e1) {
+    result.contractNotification = { success: false, error: e1.toString() };
+  }
+  try {
+    result.teamLeaderNotification = notifyTeamLeaderByApplicantId(applicantId, opt.assignedTeam || '', opt.comment || '');
+  } catch (e2) {
+    result.teamLeaderNotification = { success: false, error: e2.toString() };
+  }
+  Logger.log('[notifyOnboardingTransitionByApplicantId_] ' + JSON.stringify(result));
+  return result;
 }
 
 function notifyAccountant(data, adminSlackId) {
@@ -1529,11 +1571,11 @@ function notifyAccountant(data, adminSlackId) {
     var blocks = [
       {
         type: 'header',
-        text: { type: 'plain_text', text: '📝 【契約書送付依頼】最終合格', emoji: true }
+        text: { type: 'plain_text', text: '📝 【契約書送付依頼】社員情報登録中', emoji: true }
       },
       {
         type: 'section',
-        text: { type: 'mrkdwn', text: '以下の応募者が最終合格となりました。\n対象者へ契約書の送付手配をお願いいたします。' }
+        text: { type: 'mrkdwn', text: '以下の応募者が社員情報登録中に進みました。\n対象者へ契約書の送付手配をお願いいたします。' }
       },
       {
         type: 'section',
@@ -1864,18 +1906,24 @@ function cronCheckFirstInterviews() {
 
   var now = new Date();
   var slackChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
-  if (!slackChannel) return;
+  if (!slackChannel) {
+    Logger.log('[cronCheckFirstInterviews] skip: channel not configured');
+    return;
+  }
   var thresholdHours = parseFloat(getProperty('FIRST_INTERVIEW_REMINDER_HOURS') || '1');
   if (isNaN(thresholdHours) || thresholdHours <= 0) thresholdHours = 1;
   var thresholdMs = thresholdHours * 60 * 60 * 1000;
+  var sentCount = 0;
 
   for (var i = 1; i < data.length; i++) {
-    var status = data[i][statusCol];
+    var status = String(data[i][statusCol] || '').trim();
     var dateStr = data[i][dateCol];
-    var sent = data[i][notifCol];
+    var sentRaw = String(data[i][notifCol] || '').trim().toLowerCase();
+    var sent = sentRaw === 'true' || sentRaw === '1' || sentRaw === 'yes';
 
     if (status === '1次面接待ち' && !sent && dateStr) {
-      var meetTime = new Date(dateStr);
+      var meetTime = parseDateValue_(dateStr);
+      if (!meetTime) continue;
       if ((now.getTime() - meetTime.getTime()) > thresholdMs) {
         var applicant = {
           id: data[i][idCol],
@@ -1885,9 +1933,11 @@ function cronCheckFirstInterviews() {
         };
         sendFirstInterviewReminderNotification(applicant, slackChannel);
         sheet.getRange(i + 1, notifCol + 1).setValue('true');
+        sentCount++;
       }
     }
   }
+  Logger.log('[cronCheckFirstInterviews] done thresholdHours=' + thresholdHours + ' sent=' + sentCount);
 }
 
 /**
@@ -1936,6 +1986,40 @@ function diagnoseCronCheckFirstInterviews() {
 
   Logger.log('[diagnoseCronCheckFirstInterviews] ' + JSON.stringify(diag));
   return diag;
+}
+
+/**
+ * 1次面接「面接後リマインド」用の定期トリガーを作成（重複は削除）
+ * @param {number} everyMinutes 実行間隔（分）。既定15分
+ */
+function ensureFirstInterviewReminderTrigger(everyMinutes) {
+  var handler = 'cronCheckFirstInterviews';
+  var minutes = parseInt(everyMinutes || getProperty('FIRST_INTERVIEW_REMINDER_INTERVAL_MINUTES') || '15', 10);
+  if (isNaN(minutes) || minutes < 1) minutes = 15;
+  if (minutes > 60) minutes = 60;
+
+  var triggers = ScriptApp.getProjectTriggers();
+  var deleted = 0;
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === handler) {
+      ScriptApp.deleteTrigger(triggers[i]);
+      deleted++;
+    }
+  }
+
+  var trigger = ScriptApp.newTrigger(handler)
+    .timeBased()
+    .everyMinutes(minutes)
+    .create();
+
+  var result = {
+    handler: handler,
+    deleted: deleted,
+    createdTriggerId: trigger.getUniqueId(),
+    intervalMinutes: minutes
+  };
+  Logger.log('[ensureFirstInterviewReminderTrigger] ' + JSON.stringify(result));
+  return result;
 }
 
 function sendFirstInterviewReminderNotification(applicant, slackChannel) {
@@ -2059,6 +2143,21 @@ function sendBackfillFirstInterviewReminders(hoursThreshold, includeAlreadySent)
   return { totalCandidates: rows.length, sent: sentCount, includeAlreadySent: !!includeAlreadySent };
 }
 
+function parseDateValue_(v) {
+  if (!v) return null;
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    return isNaN(v.getTime()) ? null : v;
+  }
+  var s = String(v).trim();
+  if (!s) return null;
+  // "yyyy/MM/dd HH:mm" 形式などを安定的に解釈できるようにする
+  s = s.replace(/\//g, '-');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) s += ' 00:00:00';
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(s)) s += ':00';
+  var d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 /**
  * 毎晩22:00に実行する想定:
  * 翌日の1次面接/最終面接の予定をSlackへ通知する
@@ -2085,14 +2184,12 @@ function cronNotifyTomorrowInterviews() {
   var firstChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
   var finalChannel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
 
-  var tomorrowStart = new Date(Utilities.formatDate(new Date(Date.now() + 24 * 60 * 60 * 1000), 'Asia/Tokyo', 'yyyy-MM-dd') + 'T00:00:00+09:00');
-  var tomorrowEnd = new Date(tomorrowStart.getTime() + 24 * 60 * 60 * 1000);
+  var tomorrowKey = Utilities.formatDate(new Date(Date.now() + 24 * 60 * 60 * 1000), 'Asia/Tokyo', 'yyyy-MM-dd');
 
   function isTomorrowJst(v) {
-    if (!v) return false;
-    var d = new Date(v);
-    if (isNaN(d.getTime())) return false;
-    return d.getTime() >= tomorrowStart.getTime() && d.getTime() < tomorrowEnd.getTime();
+    var d = parseDateValue_(v);
+    if (!d) return false;
+    return Utilities.formatDate(d, 'Asia/Tokyo', 'yyyy-MM-dd') === tomorrowKey;
   }
 
   var firstRows = [];
@@ -2153,6 +2250,9 @@ function cronNotifyTomorrowInterviews() {
       ]
     });
     Logger.log('[cronNotifyTomorrowInterviews] first notify response=' + JSON.stringify(firstRes));
+    if (!firstRes || !firstRes.ok) {
+      throw new Error('1次前日リマインド送信失敗: ' + JSON.stringify(firstRes));
+    }
   } else {
     Logger.log('[cronNotifyTomorrowInterviews] skip first notify: channel not configured');
   }
@@ -2167,12 +2267,23 @@ function cronNotifyTomorrowInterviews() {
       ]
     });
     Logger.log('[cronNotifyTomorrowInterviews] final notify response=' + JSON.stringify(finalRes));
+    if (!finalRes || !finalRes.ok) {
+      throw new Error('最終前日リマインド送信失敗: ' + JSON.stringify(finalRes));
+    }
   } else {
     Logger.log('[cronNotifyTomorrowInterviews] skip final notify: channel not configured');
   }
 
   Logger.log('[cronNotifyTomorrowInterviews] first=' + firstRows.length + ' final=' + finalRows.length);
-  return { firstCount: firstRows.length, finalCount: finalRows.length, sentFirst: !!firstChannel, sentFinal: !!finalChannel };
+  return {
+    firstCount: firstRows.length,
+    finalCount: finalRows.length,
+    sentFirst: !!firstChannel,
+    sentFinal: !!finalChannel,
+    tomorrowKey: tomorrowKey,
+    firstChannel: firstChannel || '',
+    finalChannel: finalChannel || ''
+  };
 }
 
 /**
@@ -2262,6 +2373,40 @@ function diagnoseTomorrowInterviewReminder() {
 
   var firstChannel = getProperty('SLACK_FIRST_INTERVIEW_CHANNEL');
   var finalChannel = getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  var tomorrowKey = Utilities.formatDate(new Date(Date.now() + 24 * 60 * 60 * 1000), 'Asia/Tokyo', 'yyyy-MM-dd');
+  var firstCount = 0;
+  var finalCount = 0;
+  var sample = [];
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+    if (sheet) {
+      var data = sheet.getDataRange().getValues();
+      if (data.length > 1) {
+        var headers = data[0];
+        var idx = {};
+        headers.forEach(function(h, i) { idx[String(h || '').trim()] = i; });
+        for (var r = 1; r < data.length; r++) {
+          var row = data[r];
+          var firstDate = parseDateValue_(idx['interview_date'] === undefined ? '' : row[idx['interview_date']]);
+          var finalDate = parseDateValue_(idx['final_interview_date'] === undefined ? '' : row[idx['final_interview_date']]);
+          var firstHit = firstDate && Utilities.formatDate(firstDate, 'Asia/Tokyo', 'yyyy-MM-dd') === tomorrowKey;
+          var finalHit = finalDate && Utilities.formatDate(finalDate, 'Asia/Tokyo', 'yyyy-MM-dd') === tomorrowKey;
+          if (firstHit) firstCount++;
+          if (finalHit) finalCount++;
+          if ((firstHit || finalHit) && sample.length < 5) {
+            sample.push({
+              id: idx['id'] === undefined ? '' : row[idx['id']],
+              name: idx['name'] === undefined ? '' : row[idx['name']],
+              interview_date: idx['interview_date'] === undefined ? '' : row[idx['interview_date']],
+              final_interview_date: idx['final_interview_date'] === undefined ? '' : row[idx['final_interview_date']]
+            });
+          }
+        }
+      }
+    }
+  } catch (scanErr) {
+    sample = [{ error: scanErr.toString() }];
+  }
 
   var diag = {
     hasDailyTrigger: triggers.length > 0 && !triggers[0].error,
@@ -2271,6 +2416,10 @@ function diagnoseTomorrowInterviewReminder() {
     finalChannelConfigured: !!finalChannel,
     firstChannel: firstChannel || '未設定',
     finalChannel: finalChannel || '未設定',
+    tomorrowKey: tomorrowKey,
+    tomorrowFirstCount: firstCount,
+    tomorrowFinalCount: finalCount,
+    sampleTomorrowRows: sample,
     now: new Date().toISOString()
   };
   Logger.log('[diagnoseTomorrowInterviewReminder] ' + JSON.stringify(diag));
@@ -2887,34 +3036,6 @@ function processEvaluationSubmission(payload) {
     });
   }
 
-  // チームリーダーにDM通知（最終合格の場合のみ）
-  if (teamName && newStatus === '最終合格') {
-    var teams = getTeams();
-    for (var t = 0; t < teams.length; t++) {
-      if (teams[t].name === teamName && teams[t].slackId) {
-        sendSlackRequest('chat.postMessage', {
-          channel: teams[t].slackId,
-          text: "🎉 *新メンバー配属のお知らせ*\n\n"
-            + "*" + applicantName + "* さんが *" + teamName + "* に配属予定となりました。\n"
-            + "結果: " + newStatus + "\n"
-            + (comment ? "コメント: " + comment : "")
-        });
-        Logger.log('[processEvaluation] DM sent to team leader: ' + teams[t].slackId);
-        break;
-      }
-    }
-  }
-
-  // 最終合格時は契約書送付依頼をSlackへ送信
-  if (newStatus === '最終合格' && previousStatus !== '最終合格') {
-    try {
-      var contractRes = notifyContractRequestByApplicantId(applicantId, null);
-      Logger.log('[processEvaluation] Contract request sent: ' + JSON.stringify(contractRes));
-    } catch (contractErr) {
-      Logger.log('[processEvaluation] Contract request failed: ' + contractErr.toString());
-    }
-  }
-
   // 不合格の場合はお祈りメールを送信
   if (newStatus === '1次不合格' || newStatus === '最終不合格') {
     var emailResult = sendRejectionEmail(applicantId);
@@ -2924,6 +3045,11 @@ function processEvaluationSubmission(payload) {
     if (previousStatus === '社員情報登録中') {
       Logger.log('[processEvaluation] Skip onboarding because status already 社員情報登録中. applicantId=' + applicantId);
     } else {
+      var transitionRes = notifyOnboardingTransitionByApplicantId_(applicantId, {
+        assignedTeam: teamName,
+        comment: comment
+      });
+      Logger.log('[processEvaluation] transition notifications: ' + JSON.stringify(transitionRes));
       try {
         var obResult = startOnboarding(applicantId, null, null);
         Logger.log('[processEvaluation] Onboarding started from Slack: ' + JSON.stringify(obResult));
