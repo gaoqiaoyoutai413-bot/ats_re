@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 
 import MovingBackground from "@/components/MovingBackground";
+import FloatingChatbot from "@/components/FloatingChatbot";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -21,6 +22,7 @@ export default function RootLayout({
             <body className={inter.className}>
                 {children}
                 <MovingBackground opacity={0.04} />
+                <FloatingChatbot />
             </body>
         </html>
     );
