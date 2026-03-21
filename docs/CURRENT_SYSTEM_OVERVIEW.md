@@ -1,7 +1,7 @@
 # ATS 現在機能概要
 
-最終更新: 2026-03-18
-対象ブランチ: `feature/major-update-20260318`
+最終更新: 2026-03-20
+対象ブランチ: `main`
 
 ## 1. システム構成
 - フロント: Next.js 管理画面
@@ -44,7 +44,6 @@
   - 不合格時: 不合格メール送信
 - 最終面接モーダル
   - 選択肢: `最終合格` / `最終不合格`
-  - 最終合格時: 契約書送付依頼Slack通知
   - 最終不合格時: 不合格メール送信
 - `view_submission` 二重実行防止あり（重複送信スキップ）
 
@@ -54,11 +53,12 @@
   - Workspaceアカウント作成
   - Slack招待
   - 応募者へ案内メール送信（ログイン情報）
-- 契約書送付依頼Slack通知はオンボーディングから分離済み（最終合格時に送信）
+- `社員情報登録中` へ遷移したタイミングで、契約書送付依頼とチームリーダー通知を送信
 
 ## 7. 契約書運用の自動化
-- 最終合格時
+- 社員情報登録中への遷移時
   - 契約書送付依頼Slack通知（`ACCOUNTANT_SLACK_ID` 宛）
+  - チームリーダーへの配属予定通知（`Teams` シートの `slackId` 宛）
 
 ## 8. ダッシュボード / 分析画面
 - ダッシュボード: 応募者一覧、詳細編集、ステータス更新
@@ -86,6 +86,34 @@
   - `1次不合格`, `最終不合格`, `1次前連絡不能`, `最終前連絡不能`
 
 ## 10. 定期実行（主要）
-- 1次面接後リマインド
-- 翌日面接リマインド
-- 契約書完了メール監視（毎時想定）
+- 1次面接後リマインド（`cronCheckFirstInterviews`）
+- 最終面接後リマインド（`cronCheckFinalInterviews`）
+- 翌日面接リマインド（`cronNotifyTomorrowInterviews`）
+
+## 11. Slack通知タイミング一覧（現行）
+- 応募者が1次面接合格（`最終面接調整中`）になった時
+  - 通知先: `SLACK_FINAL_INTERVIEW_CHANNEL`
+  - 内容: 最終面接の日程調整依頼（媒体送信用リンク付き）
+- 1次面接から一定時間（既定1時間）経過しても `1次面接待ち` の時
+  - 通知先: `SLACK_FIRST_INTERVIEW_CHANNEL`（未設定時は `SLACK_FINAL_INTERVIEW_CHANNEL`）
+  - 内容: 1次結果入力ボタン付きリマインド
+- 最終面接から1時間経過しても `最終面接待ち` の時
+  - 通知先: `SLACK_FINAL_INTERVIEW_CHANNEL`
+  - 内容: 最終評価入力ボタン付きリマインド
+- 毎日22:00（JST）に翌日の面接予定を通知
+  - 1次: `interview_date` が翌日の応募者を `SLACK_FIRST_INTERVIEW_CHANNEL` へ通知
+  - 最終: `final_interview_date` が翌日の応募者を `SLACK_FINAL_INTERVIEW_CHANNEL` へ通知
+- 1次面接モーダル送信時（評価登録時）
+  - 通知先: `SLACK_FIRST_INTERVIEW_CHANNEL`（未設定時は `SLACK_FINAL_INTERVIEW_CHANNEL`）
+  - 内容: 結果登録完了メッセージ（必要に応じてAI解析結果反映の成否も追記）
+- 最終面接モーダル送信時（評価登録時）
+  - 通知先: `SLACK_FINAL_INTERVIEW_CHANNEL`
+  - 内容: 結果登録完了メッセージ
+- ステータスが `社員情報登録中` に遷移した時
+  - 通知先1: `ACCOUNTANT_SLACK_ID`
+  - 内容1: 契約書送付依頼
+  - 通知先2: `Teams` シートのチームリーダー `slackId`
+  - 内容2: 配属予定通知
+- `社員情報登録中` 遷移後のオンボーディング結果
+  - 通知先: `SLACK_FINAL_INTERVIEW_CHANNEL`
+  - 内容: 自動処理の成功/失敗結果

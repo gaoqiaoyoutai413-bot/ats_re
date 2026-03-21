@@ -1517,6 +1517,16 @@ function findApplicantById_(applicantId) {
 
 function notifyContractRequestByApplicantId(applicantId, adminSlackId) {
   var targetObj = findApplicantById_(applicantId);
+  var currentStatus = String(targetObj['status'] || '').trim();
+  if (currentStatus !== '社員情報登録中') {
+    return {
+      success: false,
+      skipped: true,
+      reason: 'status_not_employee_registration',
+      currentStatus: currentStatus,
+      applicant_id: applicantId
+    };
+  }
   var payload = buildContractRequestDataFromApplicant_(targetObj);
   var ok = notifyAccountant(payload, adminSlackId);
   return { success: !!ok, applicant_id: applicantId };
@@ -1931,9 +1941,13 @@ function cronCheckFirstInterviews() {
           assignee_email: data[i][assigneeCol],
           interview_date: data[i][dateCol]
         };
-        sendFirstInterviewReminderNotification(applicant, slackChannel);
-        sheet.getRange(i + 1, notifCol + 1).setValue('true');
-        sentCount++;
+        var reminderRes = sendFirstInterviewReminderNotification(applicant, slackChannel);
+        if (reminderRes && reminderRes.ok) {
+          sheet.getRange(i + 1, notifCol + 1).setValue('true');
+          sentCount++;
+        } else {
+          Logger.log('[cronCheckFirstInterviews] notify failed applicantId=' + applicant.id + ' response=' + JSON.stringify(reminderRes));
+        }
       }
     }
   }
@@ -2023,8 +2037,9 @@ function ensureFirstInterviewReminderTrigger(everyMinutes) {
 }
 
 function sendFirstInterviewReminderNotification(applicant, slackChannel) {
-  var when = applicant.interview_date
-    ? Utilities.formatDate(new Date(applicant.interview_date), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm')
+  var parsedWhen = parseDateValue_(applicant.interview_date);
+  var when = parsedWhen
+    ? Utilities.formatDate(parsedWhen, 'Asia/Tokyo', 'yyyy/MM/dd HH:mm')
     : '未設定';
   var assignee = applicant.assignee_email || '未設定';
   var text = "⏰ *1次面接後フォローが未対応です*\n"
@@ -2033,7 +2048,7 @@ function sendFirstInterviewReminderNotification(applicant, slackChannel) {
     + "1次面接日時: `" + when + "`\n"
     + "面接終了から1時間以上経過しています。ステータス更新をお願いします。";
 
-  sendSlackRequest('chat.postMessage', {
+  return sendSlackRequest('chat.postMessage', {
     channel: slackChannel,
     text: "1次面接のステータス更新リマインド",
     blocks: [
@@ -2078,8 +2093,8 @@ function listOverdueFirstInterviews(hoursThreshold) {
     var interviewDate = data[i][idx['interview_date']];
     if (status !== '1次面接待ち' || !interviewDate) continue;
 
-    var d = new Date(interviewDate);
-    if (isNaN(d.getTime())) continue;
+    var d = parseDateValue_(interviewDate);
+    if (!d || isNaN(d.getTime())) continue;
     var elapsedMs = now.getTime() - d.getTime();
     if (elapsedMs <= thresholdMs) continue;
 
@@ -2128,7 +2143,11 @@ function sendBackfillFirstInterviewReminders(hoursThreshold, includeAlreadySent)
     var row = rows[i];
     if (!includeAlreadySent && row.first_interview_notification_sent) continue;
 
-    sendFirstInterviewReminderNotification(row, slackChannel);
+    var resendRes = sendFirstInterviewReminderNotification(row, slackChannel);
+    if (!(resendRes && resendRes.ok)) {
+      Logger.log('[sendBackfillFirstInterviewReminders] notify failed applicantId=' + row.id + ' response=' + JSON.stringify(resendRes));
+      continue;
+    }
     sentCount++;
 
     // 実データ側へ送信済みを反映
@@ -2150,10 +2169,23 @@ function parseDateValue_(v) {
   }
   var s = String(v).trim();
   if (!s) return null;
-  // "yyyy/MM/dd HH:mm" 形式などを安定的に解釈できるようにする
+
+  // ISO形式（タイムゾーン付き）はそのまま解釈
+  if (/^\d{4}-\d{2}-\d{2}T.*([zZ]|[+\-]\d{2}:\d{2})$/.test(s)) {
+    var iso = new Date(s);
+    return isNaN(iso.getTime()) ? null : iso;
+  }
+
+  // "yyyy/MM/dd HH:mm" などタイムゾーンなしはJSTとして扱う
   s = s.replace(/\//g, '-');
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) s += ' 00:00:00';
-  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(s)) s += ':00';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    s = s + 'T00:00:00+09:00';
+  } else if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(s)) {
+    s = s.replace(/\s+/, 'T') + ':00+09:00';
+  } else if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(s)) {
+    s = s.replace(/\s+/, 'T') + '+09:00';
+  }
+
   var d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
@@ -2218,8 +2250,8 @@ function cronNotifyTomorrowInterviews() {
 
   function formatTime(v) {
     if (!v) return '-';
-    var d = new Date(v);
-    if (isNaN(d.getTime())) return String(v);
+    var d = parseDateValue_(v);
+    if (!d || isNaN(d.getTime())) return String(v);
     return Utilities.formatDate(d, 'Asia/Tokyo', 'yyyy/MM/dd(EEE) HH:mm');
   }
 
