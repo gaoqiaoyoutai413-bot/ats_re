@@ -2304,7 +2304,30 @@ function cronNotifyTomorrowInterviews() {
     });
     Logger.log('[cronNotifyTomorrowInterviews] first notify response=' + JSON.stringify(firstRes));
     if (!firstRes || !firstRes.ok) {
-      firstError = '1次前日リマインド送信失敗: ' + JSON.stringify(firstRes);
+      // 1次チャンネルが見つからない場合は最終チャンネルへフォールバック送信
+      if (
+        firstRes &&
+        String(firstRes.error || '') === 'channel_not_found' &&
+        finalChannel &&
+        String(finalChannel) !== String(firstChannel)
+      ) {
+        var fallbackRes = sendSlackRequest('chat.postMessage', {
+          channel: finalChannel,
+          text: '【明日の1次面接リマインド】',
+          blocks: [
+            { type: 'header', text: { type: 'plain_text', text: '📅 明日の1次面接リマインド', emoji: true } },
+            { type: 'section', text: { type: 'mrkdwn', text: buildText('1次面接予定', firstRows) } }
+          ]
+        });
+        Logger.log('[cronNotifyTomorrowInterviews] first fallback notify response=' + JSON.stringify(fallbackRes));
+        if (fallbackRes && fallbackRes.ok) {
+          firstRes = fallbackRes;
+        } else {
+          firstError = '1次前日リマインド送信失敗(フォールバック含む): ' + JSON.stringify({ primary: firstRes, fallback: fallbackRes });
+        }
+      } else {
+        firstError = '1次前日リマインド送信失敗: ' + JSON.stringify(firstRes);
+      }
       Logger.log('[cronNotifyTomorrowInterviews] ' + firstError);
     }
   } else {
