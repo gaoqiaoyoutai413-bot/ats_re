@@ -2266,21 +2266,33 @@ function cronNotifyTomorrowInterviews() {
 
   function buildText(title, rows) {
     if (!rows.length) return '明日の予定はありません。';
+    var maxChars = 2800; // Slack section text上限(3000)より少し小さめ
     var lines = ['*' + title + '*', '対象件数: ' + rows.length + '件', ''];
+    var added = 0;
     for (var i = 0; i < rows.length; i++) {
       var it = rows[i];
-      lines.push(
+      var block = [
         (i + 1) + '. *' + (it.name || '-') + '*',
         '担当: `' + (it.interviewer || '-') + '`',
         '時間: `' + formatTime(it.time) + '`',
         'Meet: ' + (it.meet || '-'),
         'ID: `' + (it.id || '-') + '`',
         ''
-      );
+      ];
+      var nextText = lines.concat(block).join('\n');
+      if (nextText.length > maxChars) break;
+      lines = lines.concat(block);
+      added++;
+    }
+    var omitted = rows.length - added;
+    if (omitted > 0) {
+      lines.push('…他 ' + omitted + '件（詳細はATSで確認）');
     }
     return lines.join('\n');
   }
 
+  var firstError = '';
+  var finalError = '';
   if (firstChannel) {
     var firstRes = sendSlackRequest('chat.postMessage', {
       channel: firstChannel,
@@ -2292,7 +2304,8 @@ function cronNotifyTomorrowInterviews() {
     });
     Logger.log('[cronNotifyTomorrowInterviews] first notify response=' + JSON.stringify(firstRes));
     if (!firstRes || !firstRes.ok) {
-      throw new Error('1次前日リマインド送信失敗: ' + JSON.stringify(firstRes));
+      firstError = '1次前日リマインド送信失敗: ' + JSON.stringify(firstRes);
+      Logger.log('[cronNotifyTomorrowInterviews] ' + firstError);
     }
   } else {
     Logger.log('[cronNotifyTomorrowInterviews] skip first notify: channel not configured');
@@ -2309,7 +2322,8 @@ function cronNotifyTomorrowInterviews() {
     });
     Logger.log('[cronNotifyTomorrowInterviews] final notify response=' + JSON.stringify(finalRes));
     if (!finalRes || !finalRes.ok) {
-      throw new Error('最終前日リマインド送信失敗: ' + JSON.stringify(finalRes));
+      finalError = '最終前日リマインド送信失敗: ' + JSON.stringify(finalRes);
+      Logger.log('[cronNotifyTomorrowInterviews] ' + finalError);
     }
   } else {
     Logger.log('[cronNotifyTomorrowInterviews] skip final notify: channel not configured');
@@ -2323,7 +2337,9 @@ function cronNotifyTomorrowInterviews() {
     sentFinal: !!finalChannel,
     tomorrowKey: tomorrowKey,
     firstChannel: firstChannel || '',
-    finalChannel: finalChannel || ''
+    finalChannel: finalChannel || '',
+    firstError: firstError,
+    finalError: finalError
   };
 }
 
