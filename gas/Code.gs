@@ -846,6 +846,8 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
           if (colIndex['final_interview_date'] !== undefined)  sheet.getRange(rowNum, colIndex['final_interview_date'] + 1).setValue(startTime);
           if (colIndex['final_meet_url'] !== undefined)        sheet.getRange(rowNum, colIndex['final_meet_url'] + 1).setValue(result.hangoutLink || '');
           if (colIndex['final_event_id'] !== undefined)        sheet.getRange(rowNum, colIndex['final_event_id'] + 1).setValue(result.id);
+          // 再日程調整時に最終面接リマインドが再度動くように送信済みフラグを戻す
+          if (colIndex['final_notification_sent'] !== undefined) sheet.getRange(rowNum, colIndex['final_notification_sent'] + 1).setValue('false');
         } else {
           // 1次面接列
           const newStatus = '1次面接待ち';
@@ -854,6 +856,8 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
           if (colIndex['interview_date'] !== undefined)  sheet.getRange(rowNum, colIndex['interview_date'] + 1).setValue(startTime);
           if (colIndex['meet_url'] !== undefined)        sheet.getRange(rowNum, colIndex['meet_url'] + 1).setValue(result.hangoutLink || '');
           if (colIndex['event_id'] !== undefined)        sheet.getRange(rowNum, colIndex['event_id'] + 1).setValue(result.id);
+          // 再日程調整時に1次面接リマインドが再度動くように送信済みフラグを戻す
+          if (colIndex['first_interview_notification_sent'] !== undefined) sheet.getRange(rowNum, colIndex['first_interview_notification_sent'] + 1).setValue('false');
         }
 
         SpreadsheetApp.flush();
