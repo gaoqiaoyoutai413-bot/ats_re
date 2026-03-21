@@ -590,13 +590,23 @@ function updateApplicant(applicantId, data) {
 
       SpreadsheetApp.flush(); // 確実に書き込みを確定
       var transitionNotifications = null;
+      var contractNotification = null;
+      if (newStatus === '最終合格' && previousStatus !== '最終合格') {
+        contractNotification = notifyContractRequestByApplicantId(applicantId, null);
+      }
       if (newStatus === '社員情報登録中' && previousStatus !== '社員情報登録中') {
         transitionNotifications = notifyOnboardingTransitionByApplicantId_(applicantId, {
           assignedTeam: data.assigned_team || ''
         });
       }
       Logger.log('[updateApplicant] 完了: ' + updatedCount + ' 列を更新しました (row=' + rowNum + ')');
-      return { status: 'updated', row: rowNum, updatedCount, transitionNotifications: transitionNotifications };
+      return {
+        status: 'updated',
+        row: rowNum,
+        updatedCount,
+        transitionNotifications: transitionNotifications,
+        contractNotification: contractNotification
+      };
     }
   }
 
@@ -1518,11 +1528,11 @@ function findApplicantById_(applicantId) {
 function notifyContractRequestByApplicantId(applicantId, adminSlackId) {
   var targetObj = findApplicantById_(applicantId);
   var currentStatus = String(targetObj['status'] || '').trim();
-  if (currentStatus !== '社員情報登録中') {
+  if (currentStatus !== '最終合格') {
     return {
       success: false,
       skipped: true,
-      reason: 'status_not_employee_registration',
+      reason: 'status_not_final_passed',
       currentStatus: currentStatus,
       applicant_id: applicantId
     };
@@ -1560,11 +1570,6 @@ function notifyOnboardingTransitionByApplicantId_(applicantId, options) {
   var opt = options || {};
   var result = { applicant_id: applicantId };
   try {
-    result.contractNotification = notifyContractRequestByApplicantId(applicantId, null);
-  } catch (e1) {
-    result.contractNotification = { success: false, error: e1.toString() };
-  }
-  try {
     result.teamLeaderNotification = notifyTeamLeaderByApplicantId(applicantId, opt.assignedTeam || '', opt.comment || '');
   } catch (e2) {
     result.teamLeaderNotification = { success: false, error: e2.toString() };
@@ -1581,11 +1586,11 @@ function notifyAccountant(data, adminSlackId) {
     var blocks = [
       {
         type: 'header',
-        text: { type: 'plain_text', text: '📝 【契約書送付依頼】社員情報登録中', emoji: true }
+        text: { type: 'plain_text', text: '📝 【契約書送付依頼】最終合格', emoji: true }
       },
       {
         type: 'section',
-        text: { type: 'mrkdwn', text: '以下の応募者が社員情報登録中に進みました。\n対象者へ契約書の送付手配をお願いいたします。' }
+        text: { type: 'mrkdwn', text: '以下の応募者が最終合格となりました。\n対象者へ契約書の送付手配をお願いいたします。' }
       },
       {
         type: 'section',
@@ -2981,7 +2986,7 @@ function openEvaluationModal(triggerId, applicantId) {
           "action_id": "act_result",
           "placeholder": { "type": "plain_text", "text": "選択してください" },
           "options": [
-            { "text": { "type": "plain_text", "text": "✅ 最終合格（社員情報登録へ進む）" }, "value": "最終合格" },
+            { "text": { "type": "plain_text", "text": "✅ 最終合格" }, "value": "最終合格" },
             { "text": { "type": "plain_text", "text": "❌ 不合格" }, "value": "最終不合格" }
           ]
         },
@@ -3066,6 +3071,11 @@ function processEvaluationSubmission(payload) {
       channel: channel,
       text: "✅ " + applicantName + " さんの最終面接結果が登録されました。\n(結果: " + newStatus + " / チーム: " + (teamName || "未定") + ")"
     });
+  }
+
+  if (newStatus === '最終合格' && previousStatus !== '最終合格') {
+    var contractRes = notifyContractRequestByApplicantId(applicantId, null);
+    Logger.log('[processEvaluation] contract notification: ' + JSON.stringify(contractRes));
   }
 
   // 不合格の場合はお祈りメールを送信
