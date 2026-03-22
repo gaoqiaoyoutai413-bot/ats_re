@@ -213,7 +213,7 @@ const HELP_CONTENT: Record<string, { title: string; steps: string[] }> = {
             '氏名・メール・電話・地域・採用媒体を直接入力できます',
             'ステータスはプルダウンから選択してください',
             '「社員情報登録中」に変更するとオンボーディングが自動開始されます',
-            '「1次不合格」「最終不合格」に変更するとお見送りメールが自動送信されます',
+            '「1次不合格」「最終不合格」に変更するとお見送りメールは翌日10:00(JST)送信予約されます',
             '変更後は必ず下の「保存」ボタンを押してください',
         ]
     },
@@ -258,7 +258,7 @@ const HELP_CONTENT: Record<string, { title: string; steps: string[] }> = {
         steps: [
             'このボタンを押すと、上のすべての変更がスプレッドシートに保存されます',
             'ステータスを「社員情報登録中」に変更して保存すると、オンボーディングが自動実行されます',
-            'ステータスを「1次不合格」「最終不合格」に変更すると、不合格メールが自動送信されます',
+            'ステータスを「1次不合格」「最終不合格」に変更すると、不合格メールは翌日10:00(JST)送信予約されます',
             'いずれも確認ダイアログが表示されるので、安心して操作できます',
         ]
     },
@@ -768,7 +768,6 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                         disabled={saving}
                         onClick={async () => {
                             let shouldOnboard = false;
-                            let shouldReject = false;
                             let shouldNotifyFinal = false;
 
                             if (status === '最終面接調整中' && applicant.status !== '最終面接調整中') {
@@ -781,10 +780,9 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                 }
                                 shouldOnboard = true;
                             } else if ((status === '1次不合格' || status === '最終不合格') && applicant.status !== status) {
-                                if (!confirm(`${applicant.name} さんのステータスを「${status}」に変更します。\n候補者へ不合格お見送りメールが自動送信されますが、よろしいですか？`)) {
+                                if (!confirm(`${applicant.name} さんのステータスを「${status}」に変更します。\n候補者への不合格お見送りメールは翌日10:00(JST)に自動送信されます。よろしいですか？`)) {
                                     return;
                                 }
-                                shouldReject = true;
                             }
 
                             setSaving(true);
@@ -872,22 +870,6 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                         alert('オンボーディング処理に失敗しました: \n' + obResult.error);
                                     } else {
                                         alert('オンボーディングが完了し、招待メールが送信されました！');
-                                    }
-                                } else if (shouldReject) {
-                                    alert('不合格通知メールを送信しています...');
-                                    const rejRes = await fetch('/api/gas', {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({
-                                            action: 'send_rejection_email',
-                                            applicant_id: applicant.id
-                                        }),
-                                    });
-                                    const rejResult = await rejRes.json();
-                                    if (rejResult.error) {
-                                        alert('不合格通知メールの送信中にエラーが発生しました: \n' + rejResult.error);
-                                    } else {
-                                        alert('不合格通知メールを送信しました。');
                                     }
                                 }
                                 onUpdated();
@@ -1219,7 +1201,6 @@ export default function DashboardPage() {
         if (!applicant) return;
 
         let shouldOnboard = false;
-        let shouldReject = false;
         let shouldNotifyFinal = false;
 
         if (newStatus === '最終面接調整中' && applicant.status !== '最終面接調整中') {
@@ -1232,10 +1213,9 @@ export default function DashboardPage() {
             }
             shouldOnboard = true;
         } else if ((newStatus === '1次不合格' || newStatus === '最終不合格') && applicant.status !== newStatus) {
-            if (!confirm(`${applicant.name} さんのステータスを「${newStatus}」に変更します。\n候補者へ不合格お見送りメールが自動送信されますが、よろしいですか？`)) {
+            if (!confirm(`${applicant.name} さんのステータスを「${newStatus}」に変更します。\n候補者への不合格お見送りメールは翌日10:00(JST)に自動送信されます。よろしいですか？`)) {
                 return;
             }
-            shouldReject = true;
         }
 
         // 楽観的更新（先にUIを変える）
@@ -1292,22 +1272,6 @@ export default function DashboardPage() {
                     alert('オンボーディング処理に失敗しました: \n' + obResult.error);
                 } else {
                     alert('オンボーディングが完了し、招待メールが送信されました！');
-                }
-            } else if (shouldReject) {
-                alert('不合格通知メールを送信しています...');
-                const rejRes = await fetch('/api/gas', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'send_rejection_email',
-                        applicant_id: applicantId
-                    }),
-                });
-                const rejResult = await rejRes.json();
-                if (rejResult.error) {
-                    alert('不合格通知メールの送信中にエラーが発生しました: \n' + rejResult.error);
-                } else {
-                    alert('不合格通知メールを送信しました。');
                 }
             }
         } catch (e) {
@@ -1416,6 +1380,7 @@ export default function DashboardPage() {
                             { icon: <Target className="w-4 h-4" />, label: '月間目標設定', href: '/kpi' },
                             { icon: <BarChart3 className="w-4 h-4" />, label: '広告レポート', href: '/ad-media' },
                             { icon: <BarChart3 className="w-4 h-4" />, label: '現状分析', href: '/attributes' },
+                            { icon: <Users className="w-4 h-4" />, label: 'メンバー詳細', href: '/members' },
                         ].map(({ icon, label, href, active }) => (
                             <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-blue-500/20 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}>
                                 {icon}{label}

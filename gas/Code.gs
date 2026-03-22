@@ -10,6 +10,8 @@ const APPLICANTS_SHEET_NAME = 'Applicants';
 const STAFF_SHEET_NAME = 'Staff';
 const KPI_SHEET_NAME = 'KPI';
 const TEAMS_SHEET_NAME = 'Teams';
+const MEMBERS_SHEET_NAME = 'Members';
+const DEFAULT_TEAM_NAMES = ['チーム後藤', 'チーム尾山', 'チーム林', 'チーム岡田', 'チーム東京'];
 
 // ─── ステータス・フェーズ定義（GAS側でも共通化） ─────────────────
 const STATUS_GROUPS = {
@@ -80,6 +82,8 @@ function handleAction(action, params) {
         return jsonResponse({ applicants: getApplicants(), kpiGoals: getKpiGoals() });
       case 'get_staff':
         return jsonResponse(getStaff());
+      case 'get_members':
+        return jsonResponse({ teams: getMembers() });
       case 'get_ad_media_report':
         return jsonResponse(getAdMediaReport());
       case 'update_applicant':
@@ -94,6 +98,8 @@ function handleAction(action, params) {
         return jsonResponse(startOnboarding(params.applicant_id, params.admin_email, params.admin_slack_id));
       case 'send_rejection_email':
         return jsonResponse(sendRejectionEmail(params.applicant_id));
+      case 'schedule_rejection_email':
+        return jsonResponse(scheduleRejectionEmail(params.applicant_id));
       case 'notify_final_interview':
         return jsonResponse(notifyFinalInterview(params.applicant_id, params.final_links, params.channel_id));
       case 'debug':
@@ -524,6 +530,126 @@ function getStaff() {
   });
 }
 
+function getMembers() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName(MEMBERS_SHEET_NAME) || ss.getSheetByName('members');
+  if (!sheet) {
+    var allSheets = ss.getSheets();
+    for (var i = 0; i < allSheets.length; i++) {
+      if (String(allSheets[i].getName() || '').trim().toLowerCase() === 'members') {
+        sheet = allSheets[i];
+        break;
+      }
+    }
+  }
+  if (!sheet) {
+    throw new Error('Members シートが見つかりません。シート名を "Members"（または "members"）にしてください。');
+  }
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length === 0) return [];
+
+  var teamMap = {};
+  var teamOrder = [];
+  var currentTeam = '';
+  var currentRole = '';
+
+  function ensureTeam_(teamName) {
+    if (!teamMap[teamName]) {
+      teamMap[teamName] = {
+        teamName: teamName,
+        leader: '',
+        subLeader: '',
+        members: []
+      };
+      teamOrder.push(teamName);
+    }
+    return teamMap[teamName];
+  }
+
+  function normalizeCell_(v) {
+    return String(v || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  }
+
+  function detectRole_(s) {
+    if (!s) return '';
+    if (s.indexOf('副') !== -1 && s.indexOf('リーダ') !== -1) return 'subLeader';
+    if (s.indexOf('リーダ') !== -1) return 'leader';
+    if (s.indexOf('メンバー') !== -1) return 'member';
+    return '';
+  }
+
+  function extractNames_(cells) {
+    var out = [];
+    for (var i = 0; i < cells.length; i++) {
+      var v = normalizeCell_(cells[i]);
+      if (!v) continue;
+      var parts = v.split(/[、,\/\n]/);
+      for (var p = 0; p < parts.length; p++) {
+        var name = String(parts[p] || '').trim();
+        if (name) out.push(name);
+      }
+    }
+    return out;
+  }
+
+  function pushByRole_(teamObj, role, names) {
+    if (!names || names.length === 0) return;
+    if (role === 'leader') {
+      teamObj.leader = names[0];
+      return;
+    }
+    if (role === 'subLeader') {
+      teamObj.subLeader = names[0];
+      return;
+    }
+    for (var i = 0; i < names.length; i++) {
+      if (teamObj.members.indexOf(names[i]) === -1) teamObj.members.push(names[i]);
+    }
+  }
+
+  for (var r = 0; r < data.length; r++) {
+    var row = data[r];
+    var colA = normalizeCell_(row[0]);
+    var colB = normalizeCell_(row[1]);
+
+    if (!colA && !colB) continue;
+
+    if (colA && /^チーム/.test(colA)) {
+      currentTeam = colA;
+      ensureTeam_(currentTeam);
+      currentRole = '';
+      var roleOnB = detectRole_(colB);
+      if (roleOnB) currentRole = roleOnB;
+      continue;
+    }
+
+    if (!currentTeam) continue;
+    var teamObj = ensureTeam_(currentTeam);
+
+    var role = detectRole_(colA);
+    if (role) {
+      currentRole = role;
+      pushByRole_(teamObj, role, extractNames_(row.slice(1)));
+      continue;
+    }
+
+    if (!currentRole) continue;
+    pushByRole_(teamObj, currentRole, extractNames_(row.slice(1)));
+  }
+
+  // 既定チーム順を優先して返却し、残りは末尾に追加
+  var ordered = [];
+  for (var i = 0; i < DEFAULT_TEAM_NAMES.length; i++) {
+    if (teamMap[DEFAULT_TEAM_NAMES[i]]) ordered.push(teamMap[DEFAULT_TEAM_NAMES[i]]);
+  }
+  for (var j = 0; j < teamOrder.length; j++) {
+    var t = teamOrder[j];
+    if (DEFAULT_TEAM_NAMES.indexOf(t) === -1) ordered.push(teamMap[t]);
+  }
+  return ordered;
+}
+
 function updateApplicant(applicantId, data) {
   const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
   if (!sheet) throw new Error('Applicants シートが見つかりません');
@@ -594,6 +720,13 @@ function updateApplicant(applicantId, data) {
       if (newStatus === '最終合格' && previousStatus !== '最終合格') {
         contractNotification = notifyContractRequestByApplicantId(applicantId, null);
       }
+      var rejectionEmailSchedule = null;
+      if (
+        (newStatus === '1次不合格' || newStatus === '最終不合格') &&
+        previousStatus !== newStatus
+      ) {
+        rejectionEmailSchedule = scheduleRejectionEmail(applicantId);
+      }
       if (newStatus === '社員情報登録中' && previousStatus !== '社員情報登録中') {
         transitionNotifications = notifyOnboardingTransitionByApplicantId_(applicantId, {
           assignedTeam: data.assigned_team || ''
@@ -605,7 +738,8 @@ function updateApplicant(applicantId, data) {
         row: rowNum,
         updatedCount,
         transitionNotifications: transitionNotifications,
-        contractNotification: contractNotification
+        contractNotification: contractNotification,
+        rejectionEmailSchedule: rejectionEmailSchedule
       };
     }
   }
@@ -1096,11 +1230,11 @@ function setup() {
     teamsSheet = ss.insertSheet(TEAMS_SHEET_NAME);
     var teamsRows = [
       ['team_name', 'leader_slack_id'],
+      ['チーム後藤', ''],
       ['チーム尾山', ''],
-      ['チーム庄田', ''],
-      ['チーム岡田', ''],
       ['チーム林', ''],
-      ['チーム川瀬', '']
+      ['チーム岡田', ''],
+      ['チーム東京', '']
     ];
     teamsSheet.getRange(1, 1, teamsRows.length, 2).setValues(teamsRows);
     Logger.log('✅ Teams シートを作成しました。leader_slack_id 列に各リーダーのSlackユーザーIDを入力してください。');
@@ -1488,6 +1622,69 @@ function sendRejectionEmail(applicantId) {
   }
 }
 
+function ensureApplicantColumn_(sheet, headers, colName) {
+  var idx = headers.indexOf(colName);
+  if (idx !== -1) return idx;
+  idx = headers.length;
+  sheet.getRange(1, idx + 1).setValue(colName);
+  headers.push(colName);
+  return idx;
+}
+
+function getNextDay10amJst_(baseDate) {
+  var now = baseDate || new Date();
+  var tomorrowKey = Utilities.formatDate(
+    new Date(now.getTime() + 24 * 60 * 60 * 1000),
+    'Asia/Tokyo',
+    'yyyy-MM-dd'
+  );
+  return new Date(tomorrowKey + 'T10:00:00+09:00');
+}
+
+function scheduleRejectionEmail(applicantId) {
+  var sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) throw new Error('Applicants シートにデータがありません');
+
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var statusCol = headers.indexOf('status');
+  if (idCol === -1) throw new Error('id 列が見つかりません');
+  if (statusCol === -1) throw new Error('status 列が見つかりません');
+
+  var scheduledCol = ensureApplicantColumn_(sheet, headers, 'rejection_email_scheduled_for');
+  var sentAtCol = ensureApplicantColumn_(sheet, headers, 'rejection_email_sent_at');
+
+  var scheduleAt = getNextDay10amJst_();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][idCol]).trim() !== String(applicantId).trim()) continue;
+
+    var status = String(data[i][statusCol] || '').trim();
+    if (status !== '1次不合格' && status !== '最終不合格') {
+      return {
+        success: false,
+        skipped: true,
+        reason: 'status_not_rejected',
+        status: status
+      };
+    }
+
+    sheet.getRange(i + 1, scheduledCol + 1).setValue(scheduleAt);
+    sheet.getRange(i + 1, sentAtCol + 1).setValue('');
+    Logger.log('[scheduleRejectionEmail] applicant=' + applicantId + ' scheduled=' + scheduleAt.toISOString());
+    return {
+      success: true,
+      applicantId: applicantId,
+      scheduledForIso: scheduleAt.toISOString(),
+      scheduledForJst: Utilities.formatDate(scheduleAt, 'Asia/Tokyo', 'yyyy/MM/dd HH:mm')
+    };
+  }
+
+  throw new Error('指定された応募者が見つかりません: ' + applicantId);
+}
+
 function buildContractRequestDataFromApplicant_(targetObj) {
   var fullNameJa = (targetObj['name'] || '').toString().trim();
   var fullNameRomaji = (targetObj['roman_alphabet'] || '').toString().trim();
@@ -1805,6 +2002,7 @@ function getTeams() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(TEAMS_SHEET_NAME);
   if (!sheet) return [];
+  ensureTeamPreset_(sheet);
   var data = sheet.getDataRange().getValues();
   var teams = [];
   for (var i = 1; i < data.length; i++) {
@@ -1813,6 +2011,36 @@ function getTeams() {
     }
   }
   return teams;
+}
+
+function ensureTeamPreset_(sheet) {
+  var data = sheet.getDataRange().getValues();
+  if (data.length === 0) {
+    sheet.getRange(1, 1, 1, 2).setValues([['team_name', 'leader_slack_id']]);
+    data = [['team_name', 'leader_slack_id']];
+  } else {
+    var h1 = String(data[0][0] || '').trim();
+    var h2 = String(data[0][1] || '').trim();
+    if (h1 !== 'team_name' || h2 !== 'leader_slack_id') {
+      sheet.getRange(1, 1, 1, 2).setValues([['team_name', 'leader_slack_id']]);
+    }
+  }
+
+  for (var i = 0; i < DEFAULT_TEAM_NAMES.length; i++) {
+    var rowNum = i + 2;
+    var currentName = String((data[rowNum - 1] && data[rowNum - 1][0]) || '').trim();
+    if (currentName !== DEFAULT_TEAM_NAMES[i]) {
+      sheet.getRange(rowNum, 1).setValue(DEFAULT_TEAM_NAMES[i]);
+    }
+  }
+
+  var lastRow = sheet.getLastRow();
+  for (var r = DEFAULT_TEAM_NAMES.length + 2; r <= lastRow; r++) {
+    var extraName = String(sheet.getRange(r, 1).getValue() || '').trim();
+    if (extraName) {
+      sheet.getRange(r, 1).setValue('');
+    }
+  }
 }
 
 /**
@@ -2197,6 +2425,78 @@ function parseDateValue_(v) {
 
   var d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * 不合格メールの送信キューを処理する（想定: 15分おき）
+ * - status が 1次不合格 / 最終不合格
+ * - rejection_email_scheduled_for <= now
+ * - rejection_email_sent_at が空
+ */
+function cronSendScheduledRejectionEmails() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return { total: 0, due: 0, sent: 0, failed: 0 };
+
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var statusCol = headers.indexOf('status');
+  var scheduledCol = ensureApplicantColumn_(sheet, headers, 'rejection_email_scheduled_for');
+  var sentAtCol = ensureApplicantColumn_(sheet, headers, 'rejection_email_sent_at');
+  if (idCol === -1 || statusCol === -1) throw new Error('id/status 列が見つかりません');
+
+  var now = new Date();
+  var due = 0;
+  var sent = 0;
+  var failed = 0;
+
+  for (var i = 1; i < data.length; i++) {
+    var id = String(data[i][idCol] || '').trim();
+    if (!id) continue;
+
+    var status = String(data[i][statusCol] || '').trim();
+    if (status !== '1次不合格' && status !== '最終不合格') continue;
+
+    var sentAtRaw = String(data[i][sentAtCol] || '').trim();
+    if (sentAtRaw) continue;
+
+    var scheduledAt = parseDateValue_(data[i][scheduledCol]);
+    if (!scheduledAt) continue;
+    if (scheduledAt.getTime() > now.getTime()) continue;
+    due++;
+
+    var res = sendRejectionEmail(id);
+    if (res && res.success) {
+      sheet.getRange(i + 1, sentAtCol + 1).setValue(new Date());
+      sent++;
+    } else {
+      failed++;
+      Logger.log('[cronSendScheduledRejectionEmails] send failed applicantId=' + id + ' result=' + JSON.stringify(res));
+    }
+  }
+
+  Logger.log('[cronSendScheduledRejectionEmails] due=' + due + ' sent=' + sent + ' failed=' + failed);
+  return { total: data.length - 1, due: due, sent: sent, failed: failed };
+}
+
+function recreateScheduledRejectionEmailTrigger() {
+  var handler = 'cronSendScheduledRejectionEmails';
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === handler) {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  var trigger = ScriptApp.newTrigger(handler).timeBased().everyMinutes(15).create();
+  Logger.log('[recreateScheduledRejectionEmailTrigger] created trigger=' + trigger.getUniqueId());
+  return {
+    success: true,
+    handler: handler,
+    triggerId: trigger.getUniqueId(),
+    schedule: 'every 15 minutes'
+  };
 }
 
 /**
@@ -2812,10 +3112,10 @@ function processFirstEvaluationSubmission(payload) {
     sendSlackRequest('chat.postMessage', { channel: channel, text: msg });
   }
 
-  // 4) 不合格時はお祈りメール送信
-  if (newStatus === '1次不合格') {
-    var emailResult = sendRejectionEmail(applicantId);
-    Logger.log('[processFirstEvaluationSubmission] Rejection email sent: ' + JSON.stringify(emailResult));
+  // 4) 不合格時は翌日10:00(JST)にお祈りメール送信予約
+  if (newStatus === '1次不合格' && previousStatus !== newStatus) {
+    var scheduleResult = scheduleRejectionEmail(applicantId);
+    Logger.log('[processFirstEvaluationSubmission] Rejection email scheduled: ' + JSON.stringify(scheduleResult));
   }
 
   // 5) 1次合格（最終面接調整中）になったら最終面接調整Slack通知を自動送信
@@ -3121,10 +3421,10 @@ function processEvaluationSubmission(payload) {
     Logger.log('[processEvaluation] contract notification: ' + JSON.stringify(contractRes));
   }
 
-  // 不合格の場合はお祈りメールを送信
-  if (newStatus === '1次不合格' || newStatus === '最終不合格') {
-    var emailResult = sendRejectionEmail(applicantId);
-    Logger.log('[processEvaluation] Rejection email sent: ' + JSON.stringify(emailResult));
+  // 不合格の場合は翌日10:00(JST)にお祈りメール送信予約
+  if ((newStatus === '1次不合格' || newStatus === '最終不合格') && previousStatus !== newStatus) {
+    var scheduleResult = scheduleRejectionEmail(applicantId);
+    Logger.log('[processEvaluation] Rejection email scheduled: ' + JSON.stringify(scheduleResult));
   } else if (newStatus === '社員情報登録中') {
     // 採用（内定）の場合はオンボーディング処理（アカウント作成と内定メール送信）を自動実行
     if (previousStatus === '社員情報登録中') {
