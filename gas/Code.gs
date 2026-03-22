@@ -549,24 +549,6 @@ function getMembers() {
   var data = sheet.getDataRange().getValues();
   if (data.length === 0) return [];
 
-  var teamMap = {};
-  var teamOrder = [];
-  var currentTeam = '';
-  var currentRole = '';
-
-  function ensureTeam_(teamName) {
-    if (!teamMap[teamName]) {
-      teamMap[teamName] = {
-        teamName: teamName,
-        leader: '',
-        subLeader: '',
-        members: []
-      };
-      teamOrder.push(teamName);
-    }
-    return teamMap[teamName];
-  }
-
   function normalizeCell_(v) {
     return String(v || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
   }
@@ -579,18 +561,41 @@ function getMembers() {
     return '';
   }
 
+  function splitNames_(text) {
+    if (!text) return [];
+    var out = [];
+    var parts = String(text).split(/[、,\/\n]/);
+    for (var i = 0; i < parts.length; i++) {
+      var name = String(parts[i] || '').trim();
+      if (name) out.push(name);
+    }
+    return out;
+  }
+
   function extractNames_(cells) {
     var out = [];
     for (var i = 0; i < cells.length; i++) {
       var v = normalizeCell_(cells[i]);
       if (!v) continue;
-      var parts = v.split(/[、,\/\n]/);
-      for (var p = 0; p < parts.length; p++) {
-        var name = String(parts[p] || '').trim();
-        if (name) out.push(name);
+      var names = splitNames_(v);
+      for (var p = 0; p < names.length; p++) {
+        out.push(names[p]);
       }
     }
     return out;
+  }
+
+  function ensureTeam_(teamMap, teamOrder, teamName) {
+    if (!teamMap[teamName]) {
+      teamMap[teamName] = {
+        teamName: teamName,
+        leader: '',
+        subLeader: '',
+        members: []
+      };
+      teamOrder.push(teamName);
+    }
+    return teamMap[teamName];
   }
 
   function pushByRole_(teamObj, role, names) {
@@ -608,45 +613,119 @@ function getMembers() {
     }
   }
 
-  for (var r = 0; r < data.length; r++) {
-    var row = data[r];
-    var colA = normalizeCell_(row[0]);
-    var colB = normalizeCell_(row[1]);
-
-    if (!colA && !colB) continue;
-
-    if (colA && /^チーム/.test(colA)) {
-      currentTeam = colA;
-      ensureTeam_(currentTeam);
-      currentRole = '';
-      var roleOnB = detectRole_(colB);
-      if (roleOnB) currentRole = roleOnB;
-      continue;
+  function parseColumnLayout_(rows) {
+    var map = {};
+    var order = [];
+    var maxCols = 0;
+    for (var r = 0; r < rows.length; r++) {
+      if (rows[r].length > maxCols) maxCols = rows[r].length;
     }
 
-    if (!currentTeam) continue;
-    var teamObj = ensureTeam_(currentTeam);
+    for (var c = 0; c < maxCols; c++) {
+      var teamName = normalizeCell_(rows[0] && rows[0][c]);
+      if (!teamName) continue;
 
-    var role = detectRole_(colA);
-    if (role) {
-      currentRole = role;
-      pushByRole_(teamObj, role, extractNames_(row.slice(1)));
-      continue;
+      var teamObj = ensureTeam_(map, order, teamName);
+      var mode = '';
+
+      for (var rr = 1; rr < rows.length; rr++) {
+        var cell = normalizeCell_(rows[rr][c]);
+        if (!cell) continue;
+
+        var role = detectRole_(cell);
+        if (role) {
+          mode = role === 'member' ? 'member' : role;
+
+          // 「リーダー：山田」のようにラベルと値が同居するケースを処理
+          var stripped = normalizeCell_(cell.replace(/^(副?\s*リーダー|メンバー)\s*[:：]?\s*/g, ''));
+          if (stripped && stripped !== cell) {
+            var embeddedNames = splitNames_(stripped);
+            if (embeddedNames.length > 0) pushByRole_(teamObj, mode, embeddedNames);
+          }
+          continue;
+        }
+
+        var inferredRole = mode;
+        if (!inferredRole) {
+          if (rr === 1 && !teamObj.leader) inferredRole = 'leader';
+          else if (rr === 2 && !teamObj.subLeader) inferredRole = 'subLeader';
+          else inferredRole = 'member';
+        }
+        pushByRole_(teamObj, inferredRole, splitNames_(cell));
+      }
     }
 
-    if (!currentRole) continue;
-    pushByRole_(teamObj, currentRole, extractNames_(row.slice(1)));
+    return { map: map, order: order };
   }
 
-  // 既定チーム順を優先して返却し、残りは末尾に追加
-  var ordered = [];
-  for (var i = 0; i < DEFAULT_TEAM_NAMES.length; i++) {
-    if (teamMap[DEFAULT_TEAM_NAMES[i]]) ordered.push(teamMap[DEFAULT_TEAM_NAMES[i]]);
+  function parseRowLayout_(rows) {
+    var map = {};
+    var order = [];
+    var currentTeam = '';
+    var currentRole = '';
+
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      var colA = normalizeCell_(row[0]);
+      var colB = normalizeCell_(row[1]);
+
+      if (!colA && !colB) continue;
+
+      if (colA && /^チーム/.test(colA)) {
+        currentTeam = colA;
+        ensureTeam_(map, order, currentTeam);
+        currentRole = '';
+        var roleOnB = detectRole_(colB);
+        if (roleOnB) currentRole = roleOnB;
+        continue;
+      }
+
+      if (!currentTeam) continue;
+      var teamObj = ensureTeam_(map, order, currentTeam);
+
+      var role = detectRole_(colA);
+      if (role) {
+        currentRole = role;
+        pushByRole_(teamObj, role, extractNames_(row.slice(1)));
+        continue;
+      }
+
+      if (!currentRole) continue;
+      pushByRole_(teamObj, currentRole, extractNames_(row.slice(1)));
+    }
+
+    return { map: map, order: order };
   }
-  for (var j = 0; j < teamOrder.length; j++) {
-    var t = teamOrder[j];
-    if (DEFAULT_TEAM_NAMES.indexOf(t) === -1) ordered.push(teamMap[t]);
+
+  function orderTeams_(teamMap, teamOrder) {
+    var ordered = [];
+    for (var i = 0; i < DEFAULT_TEAM_NAMES.length; i++) {
+      if (teamMap[DEFAULT_TEAM_NAMES[i]]) ordered.push(teamMap[DEFAULT_TEAM_NAMES[i]]);
+    }
+    for (var j = 0; j < teamOrder.length; j++) {
+      var t = teamOrder[j];
+      if (DEFAULT_TEAM_NAMES.indexOf(t) === -1) ordered.push(teamMap[t]);
+    }
+    return ordered;
   }
+
+  var parsedByColumn = parseColumnLayout_(data);
+  var hasColumnTeams = parsedByColumn.order.length > 0;
+  var parsed = hasColumnTeams ? parsedByColumn : parseRowLayout_(data);
+  var ordered = orderTeams_(parsed.map, parsed.order);
+
+  // 列レイアウト誤判定対策: 全チーム名が「リーダー/副リーダー/メンバー」になった場合は行レイアウトにフォールバック
+  if (hasColumnTeams) {
+    var invalidHeaderCount = 0;
+    for (var k = 0; k < ordered.length; k++) {
+      if (detectRole_(ordered[k].teamName)) invalidHeaderCount++;
+    }
+    if (ordered.length > 0 && invalidHeaderCount === ordered.length) {
+      var fallback = parseRowLayout_(data);
+      return orderTeams_(fallback.map, fallback.order);
+    }
+  }
+
   return ordered;
 }
 
