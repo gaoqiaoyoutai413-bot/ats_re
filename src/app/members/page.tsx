@@ -75,6 +75,24 @@ function normalizeFieldValue(value: unknown): string {
   }
 }
 
+function getAttrToneByRank(index: number): string {
+  const tones = [
+    "bg-emerald-100 text-emerald-700 border-emerald-200",
+    "bg-sky-100 text-sky-700 border-sky-200",
+    "bg-amber-100 text-amber-700 border-amber-200",
+    "bg-violet-100 text-violet-700 border-violet-200",
+  ];
+  return tones[Math.min(index, tones.length - 1)];
+}
+
+function getStatusTone(status: string): string {
+  const s = String(status || "").trim();
+  if (s === "社員情報登録中" || s === "研修開始待ち") return "bg-emerald-100 text-emerald-700 border-emerald-200";
+  if (s === "研修中" || s === "常駐前") return "bg-blue-100 text-blue-700 border-blue-200";
+  if (s.includes("不合格")) return "bg-rose-100 text-rose-700 border-rose-200";
+  return "bg-slate-100 text-slate-700 border-slate-200";
+}
+
 function startOfMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
 }
@@ -128,6 +146,13 @@ const DETAIL_FIELDS: Array<{ key: string; label: string }> = [
   { key: "graduate_year", label: "卒業年" },
   { key: "grade", label: "学年" },
   { key: "notes", label: "メモ" },
+];
+
+const DETAIL_FIELD_GROUPS: Array<{ title: string; keys: string[] }> = [
+  { title: "基本情報", keys: ["id", "name", "email", "phone", "region", "recruiting_channel"] },
+  { title: "選考情報", keys: ["status", "assigned_team", "assignee_email", "final_assignee_email", "interview_date", "final_interview_date"] },
+  { title: "評価情報", keys: ["motivation", "grit", "client_aptitude", "intelligence_ai", "vexum_fit", "notes"] },
+  { title: "付帯情報", keys: ["graduate_year", "grade", "created_at", "updated_at", "joined_at"] },
 ];
 
 export default function MembersPage() {
@@ -358,24 +383,24 @@ export default function MembersPage() {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">チーム数</p>
+          <div className="bg-gradient-to-br from-blue-50 to-blue-100/60 rounded-2xl border border-blue-100 p-4">
+            <p className="text-xs text-blue-700/80">チーム数</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{teams.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">総メンバー数</p>
+          <div className="bg-gradient-to-br from-indigo-50 to-indigo-100/60 rounded-2xl border border-indigo-100 p-4">
+            <p className="text-xs text-indigo-700/80">総メンバー数</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{totalMembers}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">表示チーム</p>
+          <div className="bg-gradient-to-br from-emerald-50 to-emerald-100/60 rounded-2xl border border-emerald-100 p-4">
+            <p className="text-xs text-emerald-700/80">表示チーム</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{filteredTeams.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">{periodLabel(period)} 入社者</p>
+          <div className="bg-gradient-to-br from-amber-50 to-amber-100/60 rounded-2xl border border-amber-100 p-4">
+            <p className="text-xs text-amber-700/80">{periodLabel(period)} 入社者</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{totalRecentHired}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">最終更新</p>
+          <div className="bg-gradient-to-br from-slate-50 to-slate-100/60 rounded-2xl border border-slate-200 p-4">
+            <p className="text-xs text-slate-600">最終更新</p>
             <p className="text-sm font-bold text-gray-900 mt-2">{lastUpdatedAt ? lastUpdatedAt.toLocaleString("ja-JP") : "-"}</p>
           </div>
         </div>
@@ -429,8 +454,8 @@ export default function MembersPage() {
                           <span className="text-gray-400">-</span>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
-                            {row.topAttrs.map(([attr, count]) => (
-                              <span key={`cmp-${row.teamName}-${attr}`} className="px-2 py-0.5 rounded-full border text-xs font-bold bg-gray-100 text-gray-700 border-gray-200">
+                            {row.topAttrs.map(([attr, count], idx) => (
+                              <span key={`cmp-${row.teamName}-${attr}`} className={`px-2 py-0.5 rounded-full border text-xs font-bold ${getAttrToneByRank(idx)}`}>
                                 {attr} ({count})
                               </span>
                             ))}
@@ -458,19 +483,20 @@ export default function MembersPage() {
           <div className="space-y-4">
             {filteredTeams.map((team) => (
               <section key={team.teamName} className="rounded-2xl border border-gray-100 p-5 shadow-sm bg-white">
+                <div className="h-1.5 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 rounded-full mb-4" />
                 <div className="flex items-start justify-between gap-2 mb-4">
                   <h2 className="text-lg font-extrabold text-gray-900">{team.teamName}</h2>
-                  <span className="text-xs font-bold px-2 py-1 rounded-lg border bg-gray-50 text-gray-700 border-gray-200">
+                  <span className="text-xs font-bold px-2 py-1 rounded-lg border bg-indigo-50 text-indigo-700 border-indigo-200">
                     {team.members.length + (team.leader ? 1 : 0) + (team.subLeader ? 1 : 0)} 名
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm border-b border-gray-100 pb-3">
-                  <div className="flex items-center gap-2 min-h-8 bg-gray-50 rounded-xl px-2.5 py-2 border border-gray-100">
-                    <span className="px-2 py-1 rounded-lg bg-gray-200 text-gray-700 font-bold text-xs shrink-0">リーダー</span>
+                  <div className="flex items-center gap-2 min-h-8 bg-blue-50 rounded-xl px-2.5 py-2 border border-blue-100">
+                    <span className="px-2 py-1 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs shrink-0">リーダー</span>
                     <span className="text-gray-800 break-all font-semibold">{team.leader || "-"}</span>
                   </div>
-                  <div className="flex items-center gap-2 min-h-8 bg-gray-50 rounded-xl px-2.5 py-2 border border-gray-100">
-                    <span className="px-2 py-1 rounded-lg bg-gray-200 text-gray-700 font-bold text-xs shrink-0">副リーダー</span>
+                  <div className="flex items-center gap-2 min-h-8 bg-indigo-50 rounded-xl px-2.5 py-2 border border-indigo-100">
+                    <span className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs shrink-0">副リーダー</span>
                     <span className="text-gray-800 break-all font-semibold">{team.subLeader || "-"}</span>
                   </div>
                 </div>
@@ -480,13 +506,13 @@ export default function MembersPage() {
                     {team.members.length === 0 ? (
                       <span className="text-sm text-gray-400">-</span>
                     ) : team.members.map((name, idx) => (
-                      <span key={`${team.teamName}-${name}-${idx}`} className="px-2.5 py-1.5 rounded-lg text-sm border bg-gray-100 text-gray-700 border-gray-200">
+                      <span key={`${team.teamName}-${name}-${idx}`} className="px-2.5 py-1.5 rounded-lg text-sm border bg-slate-100 text-slate-700 border-slate-200">
                         {name}
                       </span>
                     ))}
                   </div>
                 </div>
-                <div className="mt-4 pt-4 border-t border-gray-100 rounded-xl p-3 bg-gray-50">
+                <div className="mt-4 pt-4 border-t border-gray-100 rounded-xl p-3 bg-gradient-to-br from-slate-50 to-blue-50/50">
                   <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">{periodLabel(period)} 入社属性</p>
                   {(() => {
                     const recent = recentByTeam.get(team.teamName);
@@ -499,8 +525,8 @@ export default function MembersPage() {
                       <div className="space-y-3">
                         <p className="text-sm font-bold text-gray-700">入社者 {recent.total}名</p>
                         <div className="flex flex-wrap gap-2">
-                          {attrList.map(([attr, count]) => (
-                            <span key={`${team.teamName}-${attr}`} className="px-2.5 py-1 rounded-full text-xs font-bold border bg-gray-100 text-gray-700 border-gray-200">
+                          {attrList.map(([attr, count], idx) => (
+                            <span key={`${team.teamName}-${attr}`} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${getAttrToneByRank(idx)}`}>
                               {attr} ({count})
                             </span>
                           ))}
@@ -514,8 +540,8 @@ export default function MembersPage() {
                               >
                                 {hire.name}
                               </button>
-                              {hire.attrs.map((attr) => (
-                                <span key={`${team.teamName}-hire-${idx}-${attr}`} className="px-2 py-0.5 rounded-full border bg-gray-100 text-gray-700 border-gray-200">
+                              {hire.attrs.map((attr, attrIdx) => (
+                                <span key={`${team.teamName}-hire-${idx}-${attr}`} className={`px-2 py-0.5 rounded-full border ${getAttrToneByRank(attrIdx)}`}>
                                   {attr}
                                 </span>
                               ))}
@@ -533,65 +559,85 @@ export default function MembersPage() {
         )}
 
         {selectedApplicant && (
-          <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={() => setSelectedApplicant(null)}>
-            <div className="w-full max-w-xl bg-white rounded-2xl border border-gray-200 shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div>
-                  <p className="text-xs text-gray-500">応募者詳細</p>
-                  <h3 className="text-lg font-black text-gray-900">{selectedApplicant.name || "名前未設定"}</h3>
-                </div>
-                <button onClick={() => setSelectedApplicant(null)} className="p-1 rounded-md text-gray-500 hover:bg-gray-100">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                  <p className="text-xs text-gray-500">応募者ID</p>
-                  <p className="font-semibold text-gray-800 break-all">{selectedApplicant.id || "-"}</p>
-                </div>
-                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                  <p className="text-xs text-gray-500">ステータス</p>
-                  <p className="font-semibold text-gray-800">{selectedApplicant.status || "-"}</p>
-                </div>
-                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                  <p className="text-xs text-gray-500">配属チーム</p>
-                  <p className="font-semibold text-gray-800">{selectedApplicant.assigned_team || "-"}</p>
-                </div>
-                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                  <p className="text-xs text-gray-500">1次面接日</p>
-                  <p className="font-semibold text-gray-800">{selectedApplicant.interview_date || "-"}</p>
-                </div>
-                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                  <p className="text-xs text-gray-500">最終面接日</p>
-                  <p className="font-semibold text-gray-800">{selectedApplicant.final_interview_date || "-"}</p>
-                </div>
-                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                  <p className="text-xs text-gray-500">担当者メール</p>
-                  <p className="font-semibold text-gray-800 break-all">{selectedApplicant.assignee_email || "-"}</p>
-                </div>
-              </div>
-              <div className="mt-3">
-                <p className="text-xs text-gray-500 mb-2">属性タグ</p>
-                <div className="flex flex-wrap gap-2">
-                  {(parseAttributes(selectedApplicant.attributes).length ? parseAttributes(selectedApplicant.attributes) : ["未設定"]).map((attr) => (
-                    <span key={`detail-attr-${attr}`} className="px-2.5 py-1 rounded-full text-xs font-bold border bg-gray-100 text-gray-700 border-gray-200">
-                      {attr}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="mt-4 border-t border-gray-100 pt-4">
-                <p className="text-xs font-bold text-gray-500 mb-2">詳細項目</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                  {DETAIL_FIELDS.map((field) => (
-                    <div key={`field-${field.key}`} className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                      <p className="text-xs text-gray-500">{field.label}</p>
-                      <p className="font-semibold text-gray-800 break-all whitespace-pre-wrap">
-                        {field.key === "attributes"
-                          ? parseAttributes(selectedApplicant.attributes).join(", ") || "未設定"
-                          : normalizeFieldValue(selectedApplicant[field.key])}
-                      </p>
+          <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4" onClick={() => setSelectedApplicant(null)}>
+            <div className="w-full max-w-5xl bg-white rounded-3xl border border-gray-200 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+              <div className="px-6 py-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-blue-100">応募者詳細</p>
+                    <h3 className="text-xl font-black">{selectedApplicant.name || "名前未設定"}</h3>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-white/20 border border-white/30">
+                        ID: {selectedApplicant.id || "-"}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${getStatusTone(String(selectedApplicant.status || ""))}`}>
+                        {selectedApplicant.status || "-"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-white/20 border border-white/30">
+                        {selectedApplicant.assigned_team || "配属未設定"}
+                      </span>
                     </div>
+                  </div>
+                  <button onClick={() => setSelectedApplicant(null)} className="p-1 rounded-md text-white/90 hover:bg-white/10">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-6 max-h-[72vh] overflow-y-auto">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm mb-5">
+                  <div className="rounded-xl border border-sky-100 bg-sky-50 p-3">
+                    <p className="text-xs text-sky-700">メール</p>
+                    <p className="font-semibold text-gray-800 break-all">{normalizeFieldValue(selectedApplicant.email)}</p>
+                  </div>
+                  <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-3">
+                    <p className="text-xs text-indigo-700">電話番号</p>
+                    <p className="font-semibold text-gray-800 break-all">{normalizeFieldValue(selectedApplicant.phone)}</p>
+                  </div>
+                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3">
+                    <p className="text-xs text-emerald-700">採用媒体</p>
+                    <p className="font-semibold text-gray-800 break-all">{normalizeFieldValue(selectedApplicant.recruiting_channel)}</p>
+                  </div>
+                  <div className="rounded-xl border border-amber-100 bg-amber-50 p-3">
+                    <p className="text-xs text-amber-700">担当者(1次)</p>
+                    <p className="font-semibold text-gray-800 break-all">{normalizeFieldValue(selectedApplicant.assignee_email)}</p>
+                  </div>
+                </div>
+
+                <div className="mb-6">
+                  <p className="text-xs text-gray-500 mb-2">属性タグ</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(parseAttributes(selectedApplicant.attributes).length ? parseAttributes(selectedApplicant.attributes) : ["未設定"]).map((attr, idx) => (
+                      <span key={`detail-attr-${attr}`} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${getAttrToneByRank(idx)}`}>
+                        {attr}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  {DETAIL_FIELD_GROUPS.map((group) => (
+                    <section key={`group-${group.title}`} className="rounded-2xl border border-gray-100 overflow-hidden">
+                      <div className="px-4 py-2.5 bg-gradient-to-r from-gray-50 to-blue-50">
+                        <p className="text-sm font-black text-gray-800">{group.title}</p>
+                      </div>
+                      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+                        {group.keys.map((key) => {
+                          const field = DETAIL_FIELDS.find((f) => f.key === key);
+                          if (!field) return null;
+                          return (
+                            <div key={`field-${field.key}`} className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                              <p className="text-xs text-gray-500">{field.label}</p>
+                              <p className="font-semibold text-gray-800 break-all whitespace-pre-wrap">
+                                {field.key === "attributes"
+                                  ? parseAttributes(selectedApplicant.attributes).join(", ") || "未設定"
+                                  : normalizeFieldValue(selectedApplicant[field.key])}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
                   ))}
                 </div>
               </div>
