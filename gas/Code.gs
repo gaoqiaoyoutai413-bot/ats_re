@@ -624,6 +624,8 @@ function getMembers() {
     for (var c = 0; c < maxCols; c++) {
       var teamName = normalizeCell_(rows[0] && rows[0][c]);
       if (!teamName) continue;
+      if (teamName === 'チーム名' || /^team\s*name$/i.test(teamName)) continue;
+      if (detectRole_(teamName)) continue;
 
       var teamObj = ensureTeam_(map, order, teamName);
       var mode = '';

@@ -10,11 +10,64 @@ type TeamInfo = {
   members: string[];
 };
 
+type ApplicantInfo = {
+  id?: string;
+  name?: string;
+  status?: string;
+  attributes?: string;
+  assigned_team?: string;
+  joined_at?: string;
+  updated_at?: string;
+  final_interview_date?: string;
+  created_at?: string;
+};
+
+const HIRED_STATUSES = new Set(["社員情報登録中", "研修開始待ち", "研修中", "常駐前"]);
+const ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+
+function parseAttributes(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map((v) => String(v || "").trim()).filter(Boolean);
+  const text = String(raw || "").trim();
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) return parsed.map((v) => String(v || "").trim()).filter(Boolean);
+  } catch (_e) {
+    // ignore
+  }
+  return text.split(/[,\n、]/).map((v) => v.trim()).filter(Boolean);
+}
+
+function pickHireDate(a: ApplicantInfo): Date | null {
+  const candidates = [a.joined_at, a.updated_at, a.final_interview_date, a.created_at];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const d = new Date(String(candidates[i] || ""));
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return null;
+}
+
+function colorByAttr(attr: string): string {
+  const palette = [
+    "bg-rose-100 text-rose-700 border-rose-200",
+    "bg-orange-100 text-orange-700 border-orange-200",
+    "bg-amber-100 text-amber-700 border-amber-200",
+    "bg-emerald-100 text-emerald-700 border-emerald-200",
+    "bg-sky-100 text-sky-700 border-sky-200",
+    "bg-indigo-100 text-indigo-700 border-indigo-200",
+    "bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200",
+  ];
+  let hash = 0;
+  for (let i = 0; i < attr.length; i += 1) hash = (hash << 5) - hash + attr.charCodeAt(i);
+  return palette[Math.abs(hash) % palette.length];
+}
+
 export default function MembersPage() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [teams, setTeams] = useState<TeamInfo[]>([]);
+  const [applicants, setApplicants] = useState<ApplicantInfo[]>([]);
   const [teamQuery, setTeamQuery] = useState("");
   const [memberQuery, setMemberQuery] = useState("");
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
@@ -23,21 +76,39 @@ export default function MembersPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/gas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "get_members" }),
-      });
-      const data = await res.json();
-      if (data.error) {
-        setError(String(data.error));
+      const [membersRes, applicantsRes] = await Promise.all([
+        fetch("/api/gas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "get_members" }),
+        }),
+        fetch("/api/gas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "get_applicants" }),
+        }),
+      ]);
+
+      const membersData = await membersRes.json();
+      const applicantsData = await applicantsRes.json();
+
+      if (membersData.error) {
+        setError(String(membersData.error));
         setTeams([]);
       } else {
-        setTeams(Array.isArray(data.teams) ? data.teams : []);
+        setTeams(Array.isArray(membersData.teams) ? membersData.teams : []);
+      }
+
+      if (applicantsData?.error) {
+        setApplicants([]);
+      } else {
+        const list = applicantsData?.applicants || (Array.isArray(applicantsData) ? applicantsData : []);
+        setApplicants(Array.isArray(list) ? list : []);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "メンバー情報の取得に失敗しました");
       setTeams([]);
+      setApplicants([]);
     } finally {
       setLastUpdatedAt(new Date());
       setLoading(false);
@@ -71,6 +142,50 @@ export default function MembersPage() {
       }, 0),
     [teams]
   );
+
+  const recentByTeam = useMemo(() => {
+    const map = new Map<string, { total: number; attrs: Map<string, number>; hires: { name: string; attrs: string[] }[] }>();
+    const now = Date.now();
+
+    applicants.forEach((a) => {
+      const status = String(a.status || "").trim();
+      if (!HIRED_STATUSES.has(status)) return;
+
+      const teamName = String(a.assigned_team || "").trim();
+      if (!teamName) return;
+
+      const hireDate = pickHireDate(a);
+      if (!hireDate) return;
+      if (now - hireDate.getTime() > ONE_MONTH_MS) return;
+
+      if (!map.has(teamName)) {
+        map.set(teamName, { total: 0, attrs: new Map<string, number>(), hires: [] });
+      }
+      const entry = map.get(teamName)!;
+      entry.total += 1;
+
+      const attrs = parseAttributes(a.attributes);
+      const normalizedAttrs = attrs.length ? Array.from(new Set(attrs)) : ["未設定"];
+      normalizedAttrs.forEach((attr) => {
+        entry.attrs.set(attr, (entry.attrs.get(attr) || 0) + 1);
+      });
+
+      entry.hires.push({
+        name: String(a.name || "名前未設定"),
+        attrs: normalizedAttrs,
+      });
+    });
+
+    return map;
+  }, [applicants]);
+
+  const totalRecentHired = useMemo(() => {
+    let total = 0;
+    recentByTeam.forEach((v) => {
+      total += v.total;
+    });
+    return total;
+  }, [recentByTeam]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
@@ -133,7 +248,7 @@ export default function MembersPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
           <div className="bg-white rounded-2xl border border-gray-100 p-4">
             <p className="text-xs text-gray-500">チーム数</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{teams.length}</p>
@@ -145,6 +260,10 @@ export default function MembersPage() {
           <div className="bg-white rounded-2xl border border-gray-100 p-4">
             <p className="text-xs text-gray-500">表示チーム</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{filteredTeams.length}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-gray-100 p-4">
+            <p className="text-xs text-gray-500">直近1ヶ月 入社者</p>
+            <p className="text-2xl font-black text-gray-900 mt-1">{totalRecentHired}</p>
           </div>
           <div className="bg-white rounded-2xl border border-gray-100 p-4">
             <p className="text-xs text-gray-500">最終更新</p>
@@ -212,6 +331,42 @@ export default function MembersPage() {
                       </span>
                     ))}
                   </div>
+                </div>
+                <div className="mt-4 pt-4 border-t border-gray-100">
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">直近1ヶ月 入社属性</p>
+                  {(() => {
+                    const recent = recentByTeam.get(team.teamName);
+                    if (!recent || recent.total === 0) {
+                      return <p className="text-sm text-gray-400">該当者なし</p>;
+                    }
+
+                    const attrList = Array.from(recent.attrs.entries()).sort((a, b) => b[1] - a[1]);
+                    return (
+                      <div className="space-y-3">
+                        <p className="text-sm font-bold text-gray-700">入社者 {recent.total}名</p>
+                        <div className="flex flex-wrap gap-2">
+                          {attrList.map(([attr, count]) => (
+                            <span key={`${team.teamName}-${attr}`} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${colorByAttr(attr)}`}>
+                              {attr} ({count})
+                            </span>
+                          ))}
+                        </div>
+                        <div className="space-y-1.5">
+                          {recent.hires.slice(0, 6).map((hire, idx) => (
+                            <div key={`${team.teamName}-hire-${idx}`} className="text-xs text-gray-600 flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-gray-800">{hire.name}</span>
+                              {hire.attrs.map((attr) => (
+                                <span key={`${team.teamName}-hire-${idx}-${attr}`} className={`px-2 py-0.5 rounded-full border ${colorByAttr(attr)}`}>
+                                  {attr}
+                                </span>
+                              ))}
+                            </div>
+                          ))}
+                          {recent.hires.length > 6 ? <p className="text-[11px] text-gray-400">他 {recent.hires.length - 6}名</p> : null}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </section>
             ))}
