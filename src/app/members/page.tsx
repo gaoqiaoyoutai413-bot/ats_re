@@ -16,6 +16,8 @@ type ApplicantInfo = {
   status?: string;
   attributes?: string;
   assigned_team?: string;
+  assignee_email?: string;
+  interview_date?: string;
   joined_at?: string;
   updated_at?: string;
   final_interview_date?: string;
@@ -24,6 +26,7 @@ type ApplicantInfo = {
 
 const HIRED_STATUSES = new Set(["社員情報登録中", "研修開始待ち", "研修中", "常駐前"]);
 const ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+type PeriodKey = "30d" | "90d" | "this_month" | "last_month";
 
 function parseAttributes(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map((v) => String(v || "").trim()).filter(Boolean);
@@ -62,6 +65,60 @@ function colorByAttr(attr: string): string {
   return palette[Math.abs(hash) % palette.length];
 }
 
+function teamAccent(teamName: string): { soft: string; strong: string; border: string; text: string } {
+  const palette = [
+    { soft: "bg-blue-50", strong: "bg-blue-500", border: "border-blue-200", text: "text-blue-700" },
+    { soft: "bg-emerald-50", strong: "bg-emerald-500", border: "border-emerald-200", text: "text-emerald-700" },
+    { soft: "bg-amber-50", strong: "bg-amber-500", border: "border-amber-200", text: "text-amber-700" },
+    { soft: "bg-rose-50", strong: "bg-rose-500", border: "border-rose-200", text: "text-rose-700" },
+    { soft: "bg-indigo-50", strong: "bg-indigo-500", border: "border-indigo-200", text: "text-indigo-700" },
+  ];
+  let hash = 0;
+  for (let i = 0; i < teamName.length; i += 1) hash = (hash << 5) - hash + teamName.charCodeAt(i);
+  return palette[Math.abs(hash) % palette.length];
+}
+
+function memberChipColor(name: string): string {
+  const palette = [
+    "bg-slate-100 text-slate-700 border-slate-200",
+    "bg-cyan-100 text-cyan-700 border-cyan-200",
+    "bg-lime-100 text-lime-700 border-lime-200",
+    "bg-violet-100 text-violet-700 border-violet-200",
+  ];
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash << 5) - hash + name.charCodeAt(i);
+  return palette[Math.abs(hash) % palette.length];
+}
+
+function startOfMonth(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
+}
+
+function endOfMonth(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+}
+
+function isWithinPeriod(date: Date, period: PeriodKey, now: Date): boolean {
+  if (period === "30d") return now.getTime() - date.getTime() <= ONE_MONTH_MS;
+  if (period === "90d") return now.getTime() - date.getTime() <= 90 * 24 * 60 * 60 * 1000;
+  if (period === "this_month") {
+    const start = startOfMonth(now);
+    const end = endOfMonth(now);
+    return date >= start && date <= end;
+  }
+  const lastMonthRef = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const start = startOfMonth(lastMonthRef);
+  const end = endOfMonth(lastMonthRef);
+  return date >= start && date <= end;
+}
+
+function periodLabel(period: PeriodKey): string {
+  if (period === "30d") return "直近30日";
+  if (period === "90d") return "直近90日";
+  if (period === "this_month") return "今月";
+  return "先月";
+}
+
 export default function MembersPage() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -71,6 +128,8 @@ export default function MembersPage() {
   const [teamQuery, setTeamQuery] = useState("");
   const [memberQuery, setMemberQuery] = useState("");
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [period, setPeriod] = useState<PeriodKey>("30d");
+  const [selectedApplicant, setSelectedApplicant] = useState<ApplicantInfo | null>(null);
 
   const fetchMembers = useCallback(async () => {
     setLoading(true);
@@ -144,8 +203,8 @@ export default function MembersPage() {
   );
 
   const recentByTeam = useMemo(() => {
-    const map = new Map<string, { total: number; attrs: Map<string, number>; hires: { name: string; attrs: string[] }[] }>();
-    const now = Date.now();
+    const map = new Map<string, { total: number; attrs: Map<string, number>; hires: { id: string; name: string; attrs: string[]; source: ApplicantInfo }[] }>();
+    const now = new Date();
 
     applicants.forEach((a) => {
       const status = String(a.status || "").trim();
@@ -156,7 +215,7 @@ export default function MembersPage() {
 
       const hireDate = pickHireDate(a);
       if (!hireDate) return;
-      if (now - hireDate.getTime() > ONE_MONTH_MS) return;
+      if (!isWithinPeriod(hireDate, period, now)) return;
 
       if (!map.has(teamName)) {
         map.set(teamName, { total: 0, attrs: new Map<string, number>(), hires: [] });
@@ -171,13 +230,15 @@ export default function MembersPage() {
       });
 
       entry.hires.push({
+        id: String(a.id || ""),
         name: String(a.name || "名前未設定"),
         attrs: normalizedAttrs,
+        source: a,
       });
     });
 
     return map;
-  }, [applicants]);
+  }, [applicants, period]);
 
   const totalRecentHired = useMemo(() => {
     let total = 0;
@@ -186,6 +247,21 @@ export default function MembersPage() {
     });
     return total;
   }, [recentByTeam]);
+
+  const teamComparisonRows = useMemo(() => {
+    return teams.map((team) => {
+      const recent = recentByTeam.get(team.teamName);
+      const attrEntries = recent ? Array.from(recent.attrs.entries()).sort((a, b) => b[1] - a[1]) : [];
+      const topAttrs = attrEntries.slice(0, 3);
+      const dominantRatio = recent && recent.total > 0 && topAttrs[0] ? Math.round((topAttrs[0][1] / recent.total) * 100) : 0;
+      return {
+        teamName: team.teamName,
+        hires: recent?.total || 0,
+        topAttrs,
+        dominantRatio,
+      };
+    }).sort((a, b) => b.hires - a.hires);
+  }, [teams, recentByTeam]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
@@ -248,30 +324,52 @@ export default function MembersPage() {
           </button>
         </div>
 
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 mb-4 shadow-sm">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <p className="text-sm font-bold text-gray-700">集計期間</p>
+            <div className="flex flex-wrap gap-2">
+              {[
+                { key: "30d", label: "直近30日" },
+                { key: "90d", label: "直近90日" },
+                { key: "this_month", label: "今月" },
+                { key: "last_month", label: "先月" },
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  onClick={() => setPeriod(item.key as PeriodKey)}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-bold border transition ${period === item.key ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">チーム数</p>
+          <div className="bg-gradient-to-br from-blue-50 to-blue-100/60 rounded-2xl border border-blue-100 p-4">
+            <p className="text-xs text-blue-700/80">チーム数</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{teams.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">総メンバー数</p>
+          <div className="bg-gradient-to-br from-indigo-50 to-indigo-100/60 rounded-2xl border border-indigo-100 p-4">
+            <p className="text-xs text-indigo-700/80">総メンバー数</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{totalMembers}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">表示チーム</p>
+          <div className="bg-gradient-to-br from-emerald-50 to-emerald-100/60 rounded-2xl border border-emerald-100 p-4">
+            <p className="text-xs text-emerald-700/80">表示チーム</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{filteredTeams.length}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">直近1ヶ月 入社者</p>
+          <div className="bg-gradient-to-br from-amber-50 to-amber-100/60 rounded-2xl border border-amber-100 p-4">
+            <p className="text-xs text-amber-700/80">{periodLabel(period)} 入社者</p>
             <p className="text-2xl font-black text-gray-900 mt-1">{totalRecentHired}</p>
           </div>
-          <div className="bg-white rounded-2xl border border-gray-100 p-4">
-            <p className="text-xs text-gray-500">最終更新</p>
+          <div className="bg-gradient-to-br from-slate-50 to-slate-100/60 rounded-2xl border border-slate-200 p-4">
+            <p className="text-xs text-slate-600">最終更新</p>
             <p className="text-sm font-bold text-gray-900 mt-2">{lastUpdatedAt ? lastUpdatedAt.toLocaleString("ja-JP") : "-"}</p>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-100 p-4 mb-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 mb-4 grid grid-cols-1 lg:grid-cols-2 gap-3 shadow-sm">
           <label className="relative">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -294,6 +392,49 @@ export default function MembersPage() {
           </label>
         </div>
 
+        {!loading && !error && teams.length > 0 && (
+          <div className="bg-white rounded-2xl border border-gray-100 p-4 mb-4 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-black text-gray-900">チーム比較ビュー（{periodLabel(period)}）</h3>
+              <p className="text-xs text-gray-500">入社数・主要属性TOP3</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-gray-500 border-b border-gray-100">
+                    <th className="py-2 pr-3">チーム</th>
+                    <th className="py-2 pr-3 text-right">入社数</th>
+                    <th className="py-2 pr-3">主要属性TOP3</th>
+                    <th className="py-2 pr-3 text-right">主要属性比率</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {teamComparisonRows.map((row) => (
+                    <tr key={`cmp-${row.teamName}`} className="border-b border-gray-50">
+                      <td className="py-2.5 pr-3 font-semibold text-gray-800">{row.teamName}</td>
+                      <td className="py-2.5 pr-3 text-right font-black text-gray-900">{row.hires}</td>
+                      <td className="py-2.5 pr-3">
+                        {row.topAttrs.length === 0 ? (
+                          <span className="text-gray-400">-</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {row.topAttrs.map(([attr, count]) => (
+                              <span key={`cmp-${row.teamName}-${attr}`} className={`px-2 py-0.5 rounded-full border text-xs font-bold ${colorByAttr(attr)}`}>
+                                {attr} ({count})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-bold text-gray-700">{row.hires === 0 ? "-" : `${row.dominantRatio}%`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {loading ? (
           <div className="bg-white rounded-2xl border border-gray-100 p-8 text-sm text-gray-500">読み込み中...</div>
         ) : error ? (
@@ -305,19 +446,22 @@ export default function MembersPage() {
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             {filteredTeams.map((team) => (
-              <section key={team.teamName} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <h2 className="text-lg font-extrabold text-gray-900">{team.teamName}</h2>
-                  <span className="text-xs font-bold text-gray-500 bg-gray-100 px-2 py-1 rounded-lg">{team.members.length + (team.leader ? 1 : 0) + (team.subLeader ? 1 : 0)} 名</span>
+              <section key={team.teamName} className={`rounded-2xl border p-5 shadow-sm ${teamAccent(team.teamName).border} bg-white`}>
+                <div className={`h-1.5 rounded-full mb-4 ${teamAccent(team.teamName).strong}`} />
+                <div className="flex items-start justify-between gap-2 mb-4">
+                  <h2 className={`text-lg font-extrabold ${teamAccent(team.teamName).text}`}>{team.teamName}</h2>
+                  <span className={`text-xs font-bold px-2 py-1 rounded-lg border ${teamAccent(team.teamName).soft} ${teamAccent(team.teamName).text} ${teamAccent(team.teamName).border}`}>
+                    {team.members.length + (team.leader ? 1 : 0) + (team.subLeader ? 1 : 0)} 名
+                  </span>
                 </div>
-                <div className="space-y-2 text-sm border-b border-gray-100 pb-3">
-                  <div className="flex items-center gap-2 min-h-8">
-                    <span className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs shrink-0">リーダー</span>
-                    <span className="text-gray-800 break-all">{team.leader || "-"}</span>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm border-b border-gray-100 pb-3">
+                  <div className="flex items-center gap-2 min-h-8 bg-blue-50/60 rounded-xl px-2.5 py-2 border border-blue-100">
+                    <span className="px-2 py-1 rounded-lg bg-blue-100 text-blue-700 font-bold text-xs shrink-0">リーダー</span>
+                    <span className="text-gray-800 break-all font-semibold">{team.leader || "-"}</span>
                   </div>
-                  <div className="flex items-center gap-2 min-h-8">
-                    <span className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-bold text-xs shrink-0">副リーダー</span>
-                    <span className="text-gray-800 break-all">{team.subLeader || "-"}</span>
+                  <div className="flex items-center gap-2 min-h-8 bg-indigo-50/60 rounded-xl px-2.5 py-2 border border-indigo-100">
+                    <span className="px-2 py-1 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs shrink-0">副リーダー</span>
+                    <span className="text-gray-800 break-all font-semibold">{team.subLeader || "-"}</span>
                   </div>
                 </div>
                 <div className="mt-4">
@@ -326,14 +470,14 @@ export default function MembersPage() {
                     {team.members.length === 0 ? (
                       <span className="text-sm text-gray-400">-</span>
                     ) : team.members.map((name, idx) => (
-                      <span key={`${team.teamName}-${name}-${idx}`} className="px-2.5 py-1.5 bg-gray-100 text-gray-700 rounded-lg text-sm">
+                      <span key={`${team.teamName}-${name}-${idx}`} className={`px-2.5 py-1.5 rounded-lg text-sm border ${memberChipColor(name)}`}>
                         {name}
                       </span>
                     ))}
                   </div>
                 </div>
-                <div className="mt-4 pt-4 border-t border-gray-100">
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">直近1ヶ月 入社属性</p>
+                <div className={`mt-4 pt-4 border-t border-gray-100 rounded-xl p-3 ${teamAccent(team.teamName).soft}`}>
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">{periodLabel(period)} 入社属性</p>
                   {(() => {
                     const recent = recentByTeam.get(team.teamName);
                     if (!recent || recent.total === 0) {
@@ -343,7 +487,7 @@ export default function MembersPage() {
                     const attrList = Array.from(recent.attrs.entries()).sort((a, b) => b[1] - a[1]);
                     return (
                       <div className="space-y-3">
-                        <p className="text-sm font-bold text-gray-700">入社者 {recent.total}名</p>
+                        <p className={`text-sm font-bold ${teamAccent(team.teamName).text}`}>入社者 {recent.total}名</p>
                         <div className="flex flex-wrap gap-2">
                           {attrList.map(([attr, count]) => (
                             <span key={`${team.teamName}-${attr}`} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${colorByAttr(attr)}`}>
@@ -353,8 +497,13 @@ export default function MembersPage() {
                         </div>
                         <div className="space-y-1.5">
                           {recent.hires.slice(0, 6).map((hire, idx) => (
-                            <div key={`${team.teamName}-hire-${idx}`} className="text-xs text-gray-600 flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-gray-800">{hire.name}</span>
+                            <div key={`${team.teamName}-hire-${idx}`} className="text-xs text-gray-700 flex flex-wrap items-center gap-1.5">
+                              <button
+                                onClick={() => setSelectedApplicant(hire.source)}
+                                className="font-semibold text-blue-700 hover:text-blue-900 underline underline-offset-2"
+                              >
+                                {hire.name}
+                              </button>
                               {hire.attrs.map((attr) => (
                                 <span key={`${team.teamName}-hire-${idx}-${attr}`} className={`px-2 py-0.5 rounded-full border ${colorByAttr(attr)}`}>
                                   {attr}
@@ -370,6 +519,58 @@ export default function MembersPage() {
                 </div>
               </section>
             ))}
+          </div>
+        )}
+
+        {selectedApplicant && (
+          <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={() => setSelectedApplicant(null)}>
+            <div className="w-full max-w-xl bg-white rounded-2xl border border-gray-200 shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <p className="text-xs text-gray-500">応募者詳細</p>
+                  <h3 className="text-lg font-black text-gray-900">{selectedApplicant.name || "名前未設定"}</h3>
+                </div>
+                <button onClick={() => setSelectedApplicant(null)} className="p-1 rounded-md text-gray-500 hover:bg-gray-100">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <p className="text-xs text-gray-500">応募者ID</p>
+                  <p className="font-semibold text-gray-800 break-all">{selectedApplicant.id || "-"}</p>
+                </div>
+                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <p className="text-xs text-gray-500">ステータス</p>
+                  <p className="font-semibold text-gray-800">{selectedApplicant.status || "-"}</p>
+                </div>
+                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <p className="text-xs text-gray-500">配属チーム</p>
+                  <p className="font-semibold text-gray-800">{selectedApplicant.assigned_team || "-"}</p>
+                </div>
+                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <p className="text-xs text-gray-500">1次面接日</p>
+                  <p className="font-semibold text-gray-800">{selectedApplicant.interview_date || "-"}</p>
+                </div>
+                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <p className="text-xs text-gray-500">最終面接日</p>
+                  <p className="font-semibold text-gray-800">{selectedApplicant.final_interview_date || "-"}</p>
+                </div>
+                <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                  <p className="text-xs text-gray-500">担当者メール</p>
+                  <p className="font-semibold text-gray-800 break-all">{selectedApplicant.assignee_email || "-"}</p>
+                </div>
+              </div>
+              <div className="mt-3">
+                <p className="text-xs text-gray-500 mb-2">属性タグ</p>
+                <div className="flex flex-wrap gap-2">
+                  {(parseAttributes(selectedApplicant.attributes).length ? parseAttributes(selectedApplicant.attributes) : ["未設定"]).map((attr) => (
+                    <span key={`detail-attr-${attr}`} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${colorByAttr(attr)}`}>
+                      {attr}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </main>
