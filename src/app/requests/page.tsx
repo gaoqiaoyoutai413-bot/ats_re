@@ -46,17 +46,21 @@ type RescheduleRow = {
   dateIso: string;
 };
 
-type RescheduleLinksResponse = {
-  first_link?: string;
-  final_links?: { label: string; url: string; areaLabel?: string }[];
-};
-
 const RESCHEDULE_STATUSES = new Set([
   "1次面接調整中",
   "1次面接待ち",
   "最終面接調整中",
   "最終面接待ち",
 ]);
+
+const FINAL_INTERVIEWERS = [
+  { label: "担当者A", email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? "" },
+  { label: "担当者B", email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? "" },
+  { label: "担当者C", email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_C ?? "" },
+  { label: "担当者D", email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_D ?? "" },
+  { label: "担当者E", email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_E ?? "" },
+  { label: "担当者F", email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_F ?? "" },
+].filter((item) => item.email);
 
 function formatJstDateTime(value: string) {
   if (!value) return "-";
@@ -86,6 +90,41 @@ function jstDayKey(value: Date | string) {
 
 function normalizeText(value: string) {
   return value.trim().toLowerCase();
+}
+
+function getBaseUrl() {
+  if (typeof window !== "undefined" && window.location.origin) {
+    return window.location.origin;
+  }
+  return "";
+}
+
+function isEastRegion(region: string) {
+  return ["北海道", "東北", "関東"].some((area) => region.includes(area));
+}
+
+function buildFirstScheduleLink(applicant: Applicant) {
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) return "";
+  return `${baseUrl}/schedule?applicant_id=${encodeURIComponent(applicant.id || "")}&name=${encodeURIComponent(applicant.name || "")}&email=${encodeURIComponent(applicant.email || "")}`;
+}
+
+function buildFinalScheduleLink(applicant: Applicant) {
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) return "";
+
+  const eastRegion = isEastRegion(String(applicant.region || ""));
+  let interviewers = FINAL_INTERVIEWERS.filter(({ label }) => {
+    if (eastRegion) return label === "担当者A" || label === "担当者B";
+    return label !== "担当者A" && label !== "担当者B";
+  });
+  if (interviewers.length === 0) {
+    interviewers = FINAL_INTERVIEWERS;
+  }
+  if (interviewers.length === 0) return "";
+
+  const interviewerEmails = interviewers.map(({ email }) => email).join(",");
+  return `${baseUrl}/schedule/final?interviewer_emails=${encodeURIComponent(interviewerEmails)}&applicant_id=${encodeURIComponent(applicant.id || "")}&name=${encodeURIComponent(applicant.name || "")}&email=${encodeURIComponent(applicant.email || "")}`;
 }
 
 export default function RequestsPage() {
@@ -170,7 +209,7 @@ export default function RequestsPage() {
       const status = String(a.status || "").trim();
       if (!RESCHEDULE_STATUSES.has(status)) return;
 
-      if ((status === "1次面接調整中" || status === "1次面接待ち") && a.interview_date) {
+      if (status === "1次面接調整中" || status === "1次面接待ち") {
         rows.push({
           applicantId: a.id,
           name: a.name || "-",
@@ -179,11 +218,11 @@ export default function RequestsPage() {
           status,
           interviewType: "first",
           interviewLabel: "1次面接",
-          dateIso: a.interview_date,
+          dateIso: a.interview_date || "",
         });
       }
 
-      if ((status === "最終面接調整中" || status === "最終面接待ち") && a.final_interview_date) {
+      if (status === "最終面接調整中" || status === "最終面接待ち") {
         rows.push({
           applicantId: a.id,
           name: a.name || "-",
@@ -192,12 +231,16 @@ export default function RequestsPage() {
           status,
           interviewType: "final",
           interviewLabel: "最終面接",
-          dateIso: a.final_interview_date,
+          dateIso: a.final_interview_date || "",
         });
       }
     });
 
-    return rows.sort((a, b) => new Date(a.dateIso).getTime() - new Date(b.dateIso).getTime());
+    return rows.sort((a, b) => {
+      const aTime = a.dateIso ? new Date(a.dateIso).getTime() : Number.MAX_SAFE_INTEGER;
+      const bTime = b.dateIso ? new Date(b.dateIso).getTime() : Number.MAX_SAFE_INTEGER;
+      return aTime - bTime;
+    });
   }, [applicants]);
 
   const filteredRescheduleRows = useMemo(() => {
@@ -238,20 +281,14 @@ export default function RequestsPage() {
     setCopyingKey(key);
     setCopiedKey("");
     try {
-      const res = await fetch("/api/gas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "get_reschedule_links",
-          applicant_id: row.applicantId,
-        }),
-      });
-      const data: RescheduleLinksResponse & { error?: string } = await res.json();
-      if (data.error) throw new Error(String(data.error));
+      const applicant = applicants.find((item) => item.id === row.applicantId);
+      if (!applicant) {
+        throw new Error("応募者情報が見つかりませんでした");
+      }
 
       const url = row.interviewType === "first"
-        ? String(data.first_link || "")
-        : String(data.final_links?.[0]?.url || "");
+        ? buildFirstScheduleLink(applicant)
+        : buildFinalScheduleLink(applicant);
 
       if (!url) {
         throw new Error(row.interviewType === "first" ? "1次面接の再調整リンクを生成できませんでした" : "最終面接の再調整リンクを生成できませんでした");
@@ -267,7 +304,7 @@ export default function RequestsPage() {
     } finally {
       setCopyingKey("");
     }
-  }, []);
+  }, [applicants]);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -315,7 +352,7 @@ export default function RequestsPage() {
         </nav>
       </aside>
 
-      <main className="lg:ml-60 p-4 sm:p-8 w-full max-w-7xl">
+      <main className="lg:ml-60 p-4 sm:p-8 w-full max-w-6xl">
         <div className="flex justify-between items-start mb-6 sm:mb-8">
           <div>
             <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">各種依頼</h1>
@@ -330,78 +367,6 @@ export default function RequestsPage() {
         ) : (
           <div className="space-y-6">
             <section className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between mb-5">
-                <div>
-                  <p className="text-sm font-black text-gray-900">日程再調整リンクコピー</p>
-                  <p className="text-xs text-gray-500 mt-1">面接の調整中 / 待ち の応募者を検索して、再調整リンクをコピーできます。</p>
-                </div>
-                <div className="relative w-full sm:w-[360px]">
-                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="氏名・媒体・メールで検索"
-                    className="w-full rounded-2xl border border-gray-200 bg-gray-50 pl-10 pr-4 py-3 text-sm text-gray-900 outline-none focus:border-blue-400 focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              {filteredRescheduleRows.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">
-                  {rescheduleRows.length === 0 ? "再調整リンク対象の応募者はいません。" : "検索条件に一致する応募者がいません。"}
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[980px]">
-                    <thead>
-                      <tr className="bg-gray-50">
-                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">種別</th>
-                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">現在日時</th>
-                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">応募者名</th>
-                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">媒体</th>
-                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">ステータス</th>
-                        <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredRescheduleRows.map((row) => {
-                        const key = `${row.applicantId}-${row.interviewType}`;
-                        const copying = copyingKey === key;
-                        const copied = copiedKey === key;
-                        return (
-                          <tr key={key} className="border-t border-gray-100">
-                            <td className="px-4 py-3 text-sm font-bold text-gray-900">{row.interviewLabel}</td>
-                            <td className="px-4 py-3 text-sm text-gray-700">{formatJstDateTime(row.dateIso)}</td>
-                            <td className="px-4 py-3 text-sm font-semibold text-gray-900">
-                              <div>{row.name}</div>
-                              <div className="text-xs text-gray-400">{row.email}</div>
-                            </td>
-                            <td className="px-4 py-3 text-sm text-gray-700">{row.channel}</td>
-                            <td className="px-4 py-3 text-sm">
-                              <span className="inline-flex items-center rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 text-xs font-bold">
-                                {row.status}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <button
-                                onClick={() => handleCopyRescheduleLink(row)}
-                                disabled={copying}
-                                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:bg-gray-300 disabled:cursor-not-allowed"
-                              >
-                                {copied ? <Link2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                                {copying ? "生成中..." : copied ? "コピー済み" : `${row.interviewLabel}リンクをコピー`}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            <section className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <p className="text-sm font-black text-gray-900">本日の面接一覧</p>
@@ -414,7 +379,7 @@ export default function RequestsPage() {
                 <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">本日の面接予定はありません。</div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[980px]">
+                  <table className="w-full min-w-[880px]">
                     <thead>
                       <tr className="bg-gray-50">
                         <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">種別</th>
@@ -463,6 +428,78 @@ export default function RequestsPage() {
                               >
                                 <Send className="w-4 h-4" />
                                 {sending ? "送信中..." : "Slack依頼"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between mb-5">
+                <div>
+                  <p className="text-sm font-black text-gray-900">日程再調整リンクコピー</p>
+                  <p className="text-xs text-gray-500 mt-1">面接の調整中 / 待ち の応募者を検索して、再調整リンクをコピーできます。</p>
+                </div>
+                <div className="relative w-full sm:w-[360px]">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="氏名・媒体・メールで検索"
+                    className="w-full rounded-2xl border border-gray-200 bg-gray-50 pl-10 pr-4 py-3 text-sm text-gray-900 outline-none focus:border-blue-400 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              {filteredRescheduleRows.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">
+                  {rescheduleRows.length === 0 ? "再調整リンク対象の応募者はいません。" : "検索条件に一致する応募者がいません。"}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[760px]">
+                    <thead>
+                      <tr className="bg-gray-50">
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">種別</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">現在日時</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">応募者名</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">媒体</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">ステータス</th>
+                        <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredRescheduleRows.map((row) => {
+                        const key = `${row.applicantId}-${row.interviewType}`;
+                        const copying = copyingKey === key;
+                        const copied = copiedKey === key;
+                        return (
+                          <tr key={key} className="border-t border-gray-100">
+                            <td className="px-4 py-3 text-sm font-bold text-gray-900">{row.interviewLabel}</td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{formatJstDateTime(row.dateIso)}</td>
+                            <td className="px-4 py-3 text-sm font-semibold text-gray-900">
+                              <div>{row.name}</div>
+                              <div className="text-xs text-gray-400">{row.email}</div>
+                            </td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{row.channel}</td>
+                            <td className="px-4 py-3 text-sm">
+                              <span className="inline-flex items-center rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 text-xs font-bold">
+                                {row.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={() => handleCopyRescheduleLink(row)}
+                                disabled={copying}
+                                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:bg-gray-300 disabled:cursor-not-allowed"
+                              >
+                                {copied ? <Link2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                {copying ? "生成中..." : copied ? "コピー済み" : `${row.interviewLabel}リンクをコピー`}
                               </button>
                             </td>
                           </tr>
