@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3, Users, Search, RefreshCw, FileText } from "lucide-react";
+import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3, Users, Search, RefreshCw, FileText, Save } from "lucide-react";
 
 type TeamInfo = {
   teamName: string;
@@ -166,6 +166,9 @@ export default function MembersPage() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [period, setPeriod] = useState<PeriodKey>("30d");
   const [selectedApplicant, setSelectedApplicant] = useState<ApplicantInfo | null>(null);
+  const [editingAssignedTeam, setEditingAssignedTeam] = useState("");
+  const [savingAssignedTeam, setSavingAssignedTeam] = useState(false);
+  const [assignedTeamMessage, setAssignedTeamMessage] = useState("");
 
   const fetchMembers = useCallback(async () => {
     setLoading(true);
@@ -213,6 +216,11 @@ export default function MembersPage() {
   useEffect(() => {
     fetchMembers();
   }, [fetchMembers]);
+
+  useEffect(() => {
+    setEditingAssignedTeam(String(selectedApplicant?.assigned_team || ""));
+    setAssignedTeamMessage("");
+  }, [selectedApplicant]);
 
   const normalizedTeamQuery = teamQuery.trim().toLowerCase();
   const normalizedMemberQuery = memberQuery.trim().toLowerCase();
@@ -298,6 +306,46 @@ export default function MembersPage() {
       };
     }).sort((a, b) => b.hires - a.hires);
   }, [teams, recentByTeam]);
+
+  const teamOptions = useMemo(
+    () => teams.map((team) => team.teamName).filter(Boolean),
+    [teams]
+  );
+
+  const handleAssignedTeamSave = useCallback(async () => {
+    if (!selectedApplicant?.id) return;
+    setSavingAssignedTeam(true);
+    setAssignedTeamMessage("");
+    try {
+      const res = await fetch("/api/gas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_applicant",
+          applicant_id: selectedApplicant.id,
+          data: {
+            assigned_team: editingAssignedTeam,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data?.error) throw new Error(String(data.error));
+
+      setApplicants((prev) =>
+        prev.map((applicant) =>
+          String(applicant.id || "") === String(selectedApplicant.id)
+            ? { ...applicant, assigned_team: editingAssignedTeam }
+            : applicant
+        )
+      );
+      setSelectedApplicant((prev) => (prev ? { ...prev, assigned_team: editingAssignedTeam } : prev));
+      setAssignedTeamMessage("保存しました");
+    } catch (e) {
+      setAssignedTeamMessage(e instanceof Error ? e.message : "配属チームの更新に失敗しました");
+    } finally {
+      setSavingAssignedTeam(false);
+    }
+  }, [editingAssignedTeam, selectedApplicant]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-blue-50/30">
@@ -603,6 +651,39 @@ export default function MembersPage() {
                     <p className="text-xs text-amber-700">担当者(1次)</p>
                     <p className="font-semibold text-gray-800 break-all">{normalizeFieldValue(selectedApplicant.assignee_email)}</p>
                   </div>
+                </div>
+
+                <div className="mb-5 rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="flex-1">
+                      <p className="text-xs font-bold text-blue-700 mb-1">配属チーム変更</p>
+                      <select
+                        value={editingAssignedTeam}
+                        onChange={(e) => setEditingAssignedTeam(e.target.value)}
+                        className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-800 outline-none focus:ring-2 focus:ring-blue-200"
+                      >
+                        <option value="">未設定</option>
+                        {teamOptions.map((teamName) => (
+                          <option key={`team-option-${teamName}`} value={teamName}>
+                            {teamName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      onClick={handleAssignedTeamSave}
+                      disabled={savingAssignedTeam || !selectedApplicant?.id}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+                    >
+                      <Save className="w-4 h-4" />
+                      {savingAssignedTeam ? "保存中..." : "配属チームを保存"}
+                    </button>
+                  </div>
+                  {assignedTeamMessage ? (
+                    <p className={`mt-2 text-xs font-semibold ${assignedTeamMessage === "保存しました" ? "text-emerald-700" : "text-rose-700"}`}>
+                      {assignedTeamMessage}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="mb-6">
