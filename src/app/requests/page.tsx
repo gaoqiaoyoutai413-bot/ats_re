@@ -243,9 +243,11 @@ export default function RequestsPage() {
     });
   }, [applicants]);
 
+  const trimmedSearch = search.trim();
+
   const filteredRescheduleRows = useMemo(() => {
     const q = normalizeText(search);
-    if (!q) return rescheduleRows;
+    if (!q) return [];
     return rescheduleRows.filter((row) =>
       normalizeText(row.name).includes(q) ||
       normalizeText(row.channel).includes(q) ||
@@ -456,7 +458,11 @@ export default function RequestsPage() {
                 </div>
               </div>
 
-              {filteredRescheduleRows.length === 0 ? (
+              {!trimmedSearch ? (
+                <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">
+                  氏名・媒体・メールを入力すると、該当する再調整リンク候補を表示します。
+                </div>
+              ) : filteredRescheduleRows.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">
                   {rescheduleRows.length === 0 ? "再調整リンク対象の応募者はいません。" : "検索条件に一致する応募者がいません。"}
                 </div>
