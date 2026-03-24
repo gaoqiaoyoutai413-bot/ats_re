@@ -102,6 +102,8 @@ function handleAction(action, params) {
         return jsonResponse(scheduleRejectionEmail(params.applicant_id));
       case 'send_no_show_check_request':
         return jsonResponse(sendNoShowCheckRequestByApplicantId(params.applicant_id, params.interview_type));
+      case 'get_reschedule_links':
+        return jsonResponse(getRescheduleLinks(params.applicant_id));
       case 'notify_final_interview':
         return jsonResponse(notifyFinalInterview(params.applicant_id, params.final_links, params.channel_id));
       case 'debug':
@@ -3609,6 +3611,36 @@ function buildFinalScheduleLinksForApplicant_(applicantId) {
     url: url,
     areaLabel: areaLabel
   }];
+}
+
+function buildFirstScheduleLinkForApplicant_(applicantId) {
+  var applicants = getApplicants();
+  var applicant = null;
+  for (var i = 0; i < applicants.length; i++) {
+    if (String(applicants[i].id).trim() === String(applicantId).trim()) {
+      applicant = applicants[i];
+      break;
+    }
+  }
+  if (!applicant) return '';
+
+  var baseUrl = getProperty('APP_BASE_URL') || getProperty('PORTAL_URL') || getProperty('REGISTRATION_APP_URL');
+  if (!baseUrl) return '';
+  baseUrl = String(baseUrl).replace(/\/+$/, '');
+
+  return baseUrl + '/schedule'
+    + '?applicant_id=' + encodeURIComponent(String(applicant.id || ''))
+    + '&name=' + encodeURIComponent(String(applicant.name || ''))
+    + '&email=' + encodeURIComponent(String(applicant.email || ''));
+}
+
+function getRescheduleLinks(applicantId) {
+  if (!applicantId) throw new Error('applicant_id is required');
+  return {
+    applicant_id: String(applicantId),
+    first_link: buildFirstScheduleLinkForApplicant_(applicantId),
+    final_links: buildFinalScheduleLinksForApplicant_(applicantId)
+  };
 }
 
 function openEvaluationModal(triggerId, applicantId) {

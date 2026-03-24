@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3, Users, FileText, Send } from "lucide-react";
+import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3, Users, FileText, Send, Search, Copy, Link2 } from "lucide-react";
 
 type Applicant = {
   id: string;
   name: string;
   email?: string;
   phone?: string;
+  region?: string;
+  status?: string;
   recruiting_channel?: string;
   interview_date?: string;
   assignee_email?: string;
@@ -32,6 +34,29 @@ type RequestItem = {
   dateIso: string;
   sentAt: string;
 };
+
+type RescheduleRow = {
+  applicantId: string;
+  name: string;
+  channel: string;
+  email: string;
+  status: string;
+  interviewType: "first" | "final";
+  interviewLabel: string;
+  dateIso: string;
+};
+
+type RescheduleLinksResponse = {
+  first_link?: string;
+  final_links?: { label: string; url: string; areaLabel?: string }[];
+};
+
+const RESCHEDULE_STATUSES = new Set([
+  "1次面接調整中",
+  "1次面接待ち",
+  "最終面接調整中",
+  "最終面接待ち",
+]);
 
 function formatJstDateTime(value: string) {
   if (!value) return "-";
@@ -59,12 +84,19 @@ function jstDayKey(value: Date | string) {
   }).format(date);
 }
 
+function normalizeText(value: string) {
+  return value.trim().toLowerCase();
+}
+
 export default function RequestsPage() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [sendingKey, setSendingKey] = useState("");
+  const [search, setSearch] = useState("");
+  const [copyingKey, setCopyingKey] = useState("");
+  const [copiedKey, setCopiedKey] = useState("");
 
   const fetchApplicants = useCallback(async () => {
     setLoading(true);
@@ -131,6 +163,53 @@ export default function RequestsPage() {
     return items.sort((a, b) => new Date(a.dateIso).getTime() - new Date(b.dateIso).getTime());
   }, [applicants]);
 
+  const rescheduleRows = useMemo(() => {
+    const rows: RescheduleRow[] = [];
+
+    applicants.forEach((a) => {
+      const status = String(a.status || "").trim();
+      if (!RESCHEDULE_STATUSES.has(status)) return;
+
+      if ((status === "1次面接調整中" || status === "1次面接待ち") && a.interview_date) {
+        rows.push({
+          applicantId: a.id,
+          name: a.name || "-",
+          channel: a.recruiting_channel || "未設定",
+          email: a.email || "未設定",
+          status,
+          interviewType: "first",
+          interviewLabel: "1次面接",
+          dateIso: a.interview_date,
+        });
+      }
+
+      if ((status === "最終面接調整中" || status === "最終面接待ち") && a.final_interview_date) {
+        rows.push({
+          applicantId: a.id,
+          name: a.name || "-",
+          channel: a.recruiting_channel || "未設定",
+          email: a.email || "未設定",
+          status,
+          interviewType: "final",
+          interviewLabel: "最終面接",
+          dateIso: a.final_interview_date,
+        });
+      }
+    });
+
+    return rows.sort((a, b) => new Date(a.dateIso).getTime() - new Date(b.dateIso).getTime());
+  }, [applicants]);
+
+  const filteredRescheduleRows = useMemo(() => {
+    const q = normalizeText(search);
+    if (!q) return rescheduleRows;
+    return rescheduleRows.filter((row) =>
+      normalizeText(row.name).includes(q) ||
+      normalizeText(row.channel).includes(q) ||
+      normalizeText(row.email).includes(q)
+    );
+  }, [rescheduleRows, search]);
+
   const handleSend = useCallback(async (item: RequestItem) => {
     const key = `${item.applicantId}-${item.interviewType}`;
     setSendingKey(key);
@@ -153,6 +232,42 @@ export default function RequestsPage() {
       setSendingKey("");
     }
   }, [fetchApplicants]);
+
+  const handleCopyRescheduleLink = useCallback(async (row: RescheduleRow) => {
+    const key = `${row.applicantId}-${row.interviewType}`;
+    setCopyingKey(key);
+    setCopiedKey("");
+    try {
+      const res = await fetch("/api/gas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "get_reschedule_links",
+          applicant_id: row.applicantId,
+        }),
+      });
+      const data: RescheduleLinksResponse & { error?: string } = await res.json();
+      if (data.error) throw new Error(String(data.error));
+
+      const url = row.interviewType === "first"
+        ? String(data.first_link || "")
+        : String(data.final_links?.[0]?.url || "");
+
+      if (!url) {
+        throw new Error(row.interviewType === "first" ? "1次面接の再調整リンクを生成できませんでした" : "最終面接の再調整リンクを生成できませんでした");
+      }
+
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((current) => (current === key ? "" : current));
+      }, 2000);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "リンクのコピーに失敗しました");
+    } finally {
+      setCopyingKey("");
+    }
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -200,11 +315,11 @@ export default function RequestsPage() {
         </nav>
       </aside>
 
-      <main className="lg:ml-60 p-4 sm:p-8 w-full max-w-6xl">
+      <main className="lg:ml-60 p-4 sm:p-8 w-full max-w-7xl">
         <div className="flex justify-between items-start mb-6 sm:mb-8">
           <div>
             <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">各種依頼</h1>
-            <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">Today&apos;s Interview Follow-up Requests</p>
+            <p className="text-gray-400 text-xs sm:text-sm mt-1 uppercase font-bold tracking-widest">Interview Follow-up And Reschedule Links</p>
           </div>
         </div>
 
@@ -212,72 +327,152 @@ export default function RequestsPage() {
           <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 text-sm text-gray-500">読み込み中...</div>
         ) : error ? (
           <div className="bg-red-50 text-red-700 rounded-3xl border border-red-100 p-5 text-sm">{error}</div>
-        ) : todayItems.length === 0 ? (
-          <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 text-sm text-gray-500">本日の面接予定はありません。</div>
         ) : (
-          <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100">
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-sm font-black text-gray-900">本日の面接一覧</p>
-              <p className="text-xs font-bold text-gray-400">{todayItems.length} 件</p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px]">
-                <thead>
-                  <tr className="bg-gray-50">
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">種別</th>
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">時間</th>
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">応募者名</th>
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">媒体</th>
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">担当者</th>
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">Meet</th>
-                    <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">依頼状態</th>
-                    <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {todayItems.map((item) => {
-                    const key = `${item.applicantId}-${item.interviewType}`;
-                    const sending = sendingKey === key;
-                    return (
-                      <tr key={key} className="border-t border-gray-100">
-                        <td className="px-4 py-3 text-sm font-bold text-gray-900">{item.interviewLabel}</td>
-                        <td className="px-4 py-3 text-sm text-gray-700">{formatJstDateTime(item.dateIso)}</td>
-                        <td className="px-4 py-3 text-sm font-semibold text-gray-900">
-                          <div>{item.name}</div>
-                          <div className="text-xs text-gray-400">{item.email}</div>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-gray-700">{item.channel}</td>
-                        <td className="px-4 py-3 text-sm text-gray-700">{item.interviewer}</td>
-                        <td className="px-4 py-3 text-sm text-gray-700">
-                          {item.meetUrl ? <a href={item.meetUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:text-blue-800 underline">リンク</a> : "-"}
-                        </td>
-                        <td className="px-4 py-3 text-sm">
-                          {item.sentAt ? (
-                            <span className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-xs font-bold">
-                              送信済み {formatJstDateTime(item.sentAt)}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 text-xs font-bold">
-                              未送信
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            onClick={() => handleSend(item)}
-                            disabled={!!item.sentAt || sending}
-                            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
-                          >
-                            <Send className="w-4 h-4" />
-                            {sending ? "送信中..." : "Slack依頼"}
-                          </button>
-                        </td>
+          <div className="space-y-6">
+            <section className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between mb-5">
+                <div>
+                  <p className="text-sm font-black text-gray-900">日程再調整リンクコピー</p>
+                  <p className="text-xs text-gray-500 mt-1">面接の調整中 / 待ち の応募者を検索して、再調整リンクをコピーできます。</p>
+                </div>
+                <div className="relative w-full sm:w-[360px]">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="氏名・媒体・メールで検索"
+                    className="w-full rounded-2xl border border-gray-200 bg-gray-50 pl-10 pr-4 py-3 text-sm text-gray-900 outline-none focus:border-blue-400 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              {filteredRescheduleRows.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">
+                  {rescheduleRows.length === 0 ? "再調整リンク対象の応募者はいません。" : "検索条件に一致する応募者がいません。"}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[980px]">
+                    <thead>
+                      <tr className="bg-gray-50">
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">種別</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">現在日時</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">応募者名</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">媒体</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">ステータス</th>
+                        <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">操作</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {filteredRescheduleRows.map((row) => {
+                        const key = `${row.applicantId}-${row.interviewType}`;
+                        const copying = copyingKey === key;
+                        const copied = copiedKey === key;
+                        return (
+                          <tr key={key} className="border-t border-gray-100">
+                            <td className="px-4 py-3 text-sm font-bold text-gray-900">{row.interviewLabel}</td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{formatJstDateTime(row.dateIso)}</td>
+                            <td className="px-4 py-3 text-sm font-semibold text-gray-900">
+                              <div>{row.name}</div>
+                              <div className="text-xs text-gray-400">{row.email}</div>
+                            </td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{row.channel}</td>
+                            <td className="px-4 py-3 text-sm">
+                              <span className="inline-flex items-center rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 text-xs font-bold">
+                                {row.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={() => handleCopyRescheduleLink(row)}
+                                disabled={copying}
+                                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:bg-gray-300 disabled:cursor-not-allowed"
+                              >
+                                {copied ? <Link2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                {copying ? "生成中..." : copied ? "コピー済み" : `${row.interviewLabel}リンクをコピー`}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-gray-100">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <p className="text-sm font-black text-gray-900">本日の面接一覧</p>
+                  <p className="text-xs text-gray-500 mt-1">面接に来なかった応募者の確認依頼を Slack に送信します。</p>
+                </div>
+                <p className="text-xs font-bold text-gray-400">{todayItems.length} 件</p>
+              </div>
+
+              {todayItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-sm text-gray-500">本日の面接予定はありません。</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[980px]">
+                    <thead>
+                      <tr className="bg-gray-50">
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">種別</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">時間</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">応募者名</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">媒体</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">担当者</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">Meet</th>
+                        <th className="text-left text-xs font-bold text-gray-500 px-4 py-3">依頼状態</th>
+                        <th className="text-right text-xs font-bold text-gray-500 px-4 py-3">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {todayItems.map((item) => {
+                        const key = `${item.applicantId}-${item.interviewType}`;
+                        const sending = sendingKey === key;
+                        return (
+                          <tr key={key} className="border-t border-gray-100">
+                            <td className="px-4 py-3 text-sm font-bold text-gray-900">{item.interviewLabel}</td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{formatJstDateTime(item.dateIso)}</td>
+                            <td className="px-4 py-3 text-sm font-semibold text-gray-900">
+                              <div>{item.name}</div>
+                              <div className="text-xs text-gray-400">{item.email}</div>
+                            </td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{item.channel}</td>
+                            <td className="px-4 py-3 text-sm text-gray-700">{item.interviewer}</td>
+                            <td className="px-4 py-3 text-sm text-gray-700">
+                              {item.meetUrl ? <a href={item.meetUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:text-blue-800 underline">リンク</a> : "-"}
+                            </td>
+                            <td className="px-4 py-3 text-sm">
+                              {item.sentAt ? (
+                                <span className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-xs font-bold">
+                                  送信済み {formatJstDateTime(item.sentAt)}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 text-xs font-bold">
+                                  未送信
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={() => handleSend(item)}
+                                disabled={!!item.sentAt || sending}
+                                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
+                              >
+                                <Send className="w-4 h-4" />
+                                {sending ? "送信中..." : "Slack依頼"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </div>
         )}
       </main>
