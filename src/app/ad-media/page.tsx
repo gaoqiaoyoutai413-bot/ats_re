@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    LayoutGrid, Calendar, TrendingUp, Target, Filter, X, Menu, BarChart3, Eye, Users, Bookmark
+    LayoutGrid, Calendar, TrendingUp, Target, Filter, X, Menu, BarChart3, Eye, Users, Bookmark, FileText
 } from "lucide-react";
 import { HelpButton } from "@/components/HelpButton";
 import {
@@ -169,6 +169,7 @@ export default function AdMediaPage() {
                         { icon: <BarChart3 className="w-4 h-4" />, label: "広告レポート", href: "/ad-media", active: true },
                         { icon: <BarChart3 className="w-4 h-4" />, label: "現状分析", href: "/attributes" },
                         { icon: <Users className="w-4 h-4" />, label: "メンバー詳細", href: "/members" },
+                        { icon: <FileText className="w-4 h-4" />, label: "各種依頼", href: "/requests" },
                     ].map(({ icon, label, href, active }) => (
                         <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? "bg-blue-500/20 text-white" : "text-gray-400 hover:text-gray-200 hover:bg-white/5"}`}>
                             {icon}{label}

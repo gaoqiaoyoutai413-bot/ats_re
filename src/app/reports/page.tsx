@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     LayoutGrid, Users, Calendar, TrendingUp, Filter, Download, ChevronLeft,
     PieChart as PieChartIcon, BarChart3, Target, ArrowUpRight, ArrowDownRight,
-    Users2, ClipboardCheck, GraduationCap, Building2, List, X, Menu
+    Users2, ClipboardCheck, GraduationCap, Building2, List, X, Menu, FileText
 } from 'lucide-react';
 import { HelpButton } from '@/components/HelpButton';
 import {
@@ -408,6 +408,7 @@ export default function ReportsPage() {
                         { icon: <BarChart3 className="w-4 h-4" />, label: '広告レポート', href: '/ad-media' },
                         { icon: <BarChart3 className="w-4 h-4" />, label: '現状分析', href: '/attributes' },
                         { icon: <Users className="w-4 h-4" />, label: 'メンバー詳細', href: '/members' },
+                        { icon: <FileText className="w-4 h-4" />, label: '各種依頼', href: '/requests' },
                     ].map(({ icon, label, href, active }) => (
                         <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-blue-500/20 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}>
                             {icon}{label}

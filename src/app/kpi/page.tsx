@@ -26,6 +26,39 @@ const CHANNEL_KEYS = [
     'ハローワーク'
 ];
 
+const ATTRIBUTE_TARGET_PREFIX = '__ATTR_TARGET__:';
+const MEDIA_COST_PREFIX = '__MEDIA_COST__:';
+
+function parseAttributes(raw: unknown): string[] {
+    if (Array.isArray(raw)) return raw.map(v => String(v || '').trim()).filter(Boolean);
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    try {
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed)) return parsed.map(v => String(v || '').trim()).filter(Boolean);
+    } catch (_e) { }
+    return text.split(/[,\n、]/).map(v => v.trim()).filter(Boolean);
+}
+
+function buildMonthDraft(
+    allGoals: Record<string, any>,
+    month: string,
+    channels: string[],
+    attributes: string[]
+) {
+    const mGoals = allGoals[month] || {};
+    const draft: Record<string, string> = {};
+    [...FUNNEL_KEYS, ...channels].forEach((k) => {
+        draft[k] = mGoals[k] !== undefined ? String(mGoals[k]) : '';
+        draft[`${MEDIA_COST_PREFIX}${k}`] = mGoals[`${MEDIA_COST_PREFIX}${k}`] !== undefined ? String(mGoals[`${MEDIA_COST_PREFIX}${k}`]) : '';
+    });
+    attributes.forEach((attr) => {
+        const key = `${ATTRIBUTE_TARGET_PREFIX}${attr}`;
+        draft[key] = mGoals[key] !== undefined ? String(mGoals[key]) : '';
+    });
+    return draft;
+}
+
 export default function KpiGoalsPage() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -40,6 +73,7 @@ export default function KpiGoalsPage() {
     const [allGoals, setAllGoals] = useState<Record<string, any>>({});
     const [currentGoals, setCurrentGoals] = useState<Record<string, string>>({});
     const [channelKeys, setChannelKeys] = useState<string[]>(CHANNEL_KEYS);
+    const [attributeKeys, setAttributeKeys] = useState<string[]>([]);
     const [newChannel, setNewChannel] = useState('');
 
     const fetchData = useCallback(async () => {
@@ -55,12 +89,25 @@ export default function KpiGoalsPage() {
                 setAllGoals(data.kpiGoals);
 
                 const dynamicChannels = new Set(CHANNEL_KEYS);
+                const dynamicAttributes = new Set<string>();
                 Object.values(data.kpiGoals).forEach((mGoals: any) => {
                     Object.keys(mGoals).forEach(k => {
+                        if (String(k).startsWith(ATTRIBUTE_TARGET_PREFIX)) {
+                            dynamicAttributes.add(String(k).slice(ATTRIBUTE_TARGET_PREFIX.length));
+                            return;
+                        }
+                        if (String(k).startsWith(MEDIA_COST_PREFIX)) {
+                            dynamicChannels.add(String(k).slice(MEDIA_COST_PREFIX.length));
+                            return;
+                        }
                         if (!FUNNEL_KEYS.includes(k) && !k.endsWith('率') && !k.endsWith('数')) {
                             dynamicChannels.add(k);
                         }
                     });
+                });
+                const applicants = Array.isArray(data.applicants) ? data.applicants : [];
+                applicants.forEach((row: any) => {
+                    parseAttributes(row.attributes).forEach((attr) => dynamicAttributes.add(attr));
                 });
                 let hidden: string[] = [];
                 if (typeof window !== 'undefined') {
@@ -68,14 +115,10 @@ export default function KpiGoalsPage() {
                 }
                 const allChannels = Array.from(dynamicChannels).filter(c => !hidden.includes(c as string)) as string[];
                 setChannelKeys(allChannels);
+                const allAttributes = Array.from(dynamicAttributes).sort((a, b) => a.localeCompare(b, 'ja'));
+                setAttributeKeys(allAttributes);
 
-                // 選択中月のデータをセット
-                const mGoals = data.kpiGoals[selectedMonth] || {};
-                const draft: Record<string, string> = {};
-                [...FUNNEL_KEYS, ...allChannels].forEach(k => {
-                    draft[k] = mGoals[k] !== undefined ? String(mGoals[k]) : '';
-                });
-                setCurrentGoals(draft);
+                setCurrentGoals(buildMonthDraft(data.kpiGoals, selectedMonth, allChannels, allAttributes));
             }
         } catch (e) {
             console.error(e);
@@ -92,12 +135,7 @@ export default function KpiGoalsPage() {
     const handleMonthChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const newMonth = e.target.value;
         setSelectedMonth(newMonth);
-        const mGoals = allGoals[newMonth] || {};
-        const draft: Record<string, string> = {};
-        [...FUNNEL_KEYS, ...channelKeys].forEach(k => {
-            draft[k] = mGoals[k] !== undefined ? String(mGoals[k]) : '';
-        });
-        setCurrentGoals(draft);
+        setCurrentGoals(buildMonthDraft(allGoals, newMonth, channelKeys, attributeKeys));
     };
 
     const handleCopyPrevious = () => {
@@ -121,6 +159,16 @@ export default function KpiGoalsPage() {
             if (prevGoals[k] !== undefined) {
                 draft[k] = String(prevGoals[k]);
             }
+            const mediaCostKey = `${MEDIA_COST_PREFIX}${k}`;
+            if (prevGoals[mediaCostKey] !== undefined) {
+                draft[mediaCostKey] = String(prevGoals[mediaCostKey]);
+            }
+        });
+        attributeKeys.forEach((attr) => {
+            const attrKey = `${ATTRIBUTE_TARGET_PREFIX}${attr}`;
+            if (prevGoals[attrKey] !== undefined) {
+                draft[attrKey] = String(prevGoals[attrKey]);
+            }
         });
         setCurrentGoals(draft);
         alert(`${prevMonthStr} の目標数値をコピーしました。（※まだ保存されていません）`);
@@ -130,7 +178,7 @@ export default function KpiGoalsPage() {
         if (!newChannel.trim() || channelKeys.includes(newChannel.trim())) return;
         const key = newChannel.trim();
         setChannelKeys(prev => [...prev, key]);
-        setCurrentGoals(prev => ({ ...prev, [key]: '' }));
+        setCurrentGoals(prev => ({ ...prev, [key]: '', [`${MEDIA_COST_PREFIX}${key}`]: '' }));
         setNewChannel('');
 
         if (typeof window !== 'undefined') {
@@ -148,6 +196,7 @@ export default function KpiGoalsPage() {
         setCurrentGoals(prev => {
             const next = { ...prev };
             delete next[key];
+            delete next[`${MEDIA_COST_PREFIX}${key}`];
             return next;
         });
 
@@ -240,6 +289,7 @@ export default function KpiGoalsPage() {
                         { icon: <BarChart3 className="w-4 h-4" />, label: '広告レポート', href: '/ad-media' },
                         { icon: <BarChart3 className="w-4 h-4" />, label: '現状分析', href: '/attributes' },
                         { icon: <Users className="w-4 h-4" />, label: 'メンバー詳細', href: '/members' },
+                        { icon: <FileText className="w-4 h-4" />, label: '各種依頼', href: '/requests' },
                     ].map(({ icon, label, href, active }) => (
                         <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-blue-500/20 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}>
                             {icon}{label}
@@ -362,6 +412,60 @@ export default function KpiGoalsPage() {
                                     >
                                         <Plus className="w-4 h-4" /> 追加
                                     </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <h2 className="text-lg font-black text-gray-800 mb-4 flex items-center gap-2 border-b pb-2">
+                                    <Target className="w-5 h-5 text-rose-500" /> 属性別 目標採用数（月間）
+                                </h2>
+                                {attributeKeys.length === 0 ? (
+                                    <div className="text-sm text-gray-400 bg-gray-50 border border-gray-100 rounded-xl p-4">
+                                        属性データがまだありません。
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                                        {attributeKeys.map((attr) => {
+                                            const key = `${ATTRIBUTE_TARGET_PREFIX}${attr}`;
+                                            return (
+                                                <div key={key}>
+                                                    <label className="block text-xs font-bold text-gray-500 mb-1">{attr}</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        value={currentGoals[key] !== undefined ? currentGoals[key] : ''}
+                                                        onChange={(e) => handleChange(key, e.target.value)}
+                                                        className="w-full bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all"
+                                                        placeholder="例: 3"
+                                                    />
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div>
+                                <h2 className="text-lg font-black text-gray-800 mb-4 flex items-center gap-2 border-b pb-2">
+                                    <Briefcase className="w-5 h-5 text-amber-500" /> 媒体費（月間）
+                                </h2>
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                                    {channelKeys.map((key) => {
+                                        const costKey = `${MEDIA_COST_PREFIX}${key}`;
+                                        return (
+                                            <div key={costKey}>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1">{key}</label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    value={currentGoals[costKey] !== undefined ? currentGoals[costKey] : ''}
+                                                    onChange={(e) => handleChange(costKey, e.target.value)}
+                                                    className="w-full bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all"
+                                                    placeholder="例: 50000"
+                                                />
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
 

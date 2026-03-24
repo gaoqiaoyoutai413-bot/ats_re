@@ -100,6 +100,8 @@ function handleAction(action, params) {
         return jsonResponse(sendRejectionEmail(params.applicant_id));
       case 'schedule_rejection_email':
         return jsonResponse(scheduleRejectionEmail(params.applicant_id));
+      case 'send_no_show_check_request':
+        return jsonResponse(sendNoShowCheckRequestByApplicantId(params.applicant_id, params.interview_type));
       case 'notify_final_interview':
         return jsonResponse(notifyFinalInterview(params.applicant_id, params.final_links, params.channel_id));
       case 'debug':
@@ -1056,6 +1058,8 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
         if (isFinal) {
           // 最終面接列（R列以降）に書き込む
           const newStatus = '最終面接待ち';
+          const finalApplicantReminderCol = ensureApplicantColumn_(sheet, headers, 'final_interview_applicant_reminder_sent_at');
+          const finalNoShowRequestCol = ensureApplicantColumn_(sheet, headers, 'final_no_show_request_sent_at');
           if (colIndex['status'] !== undefined)                sheet.getRange(rowNum, colIndex['status'] + 1).setValue(newStatus);
           if (colIndex['final_assignee_email'] !== undefined)  sheet.getRange(rowNum, colIndex['final_assignee_email'] + 1).setValue(assigneeEmail);
           if (colIndex['final_interview_date'] !== undefined)  sheet.getRange(rowNum, colIndex['final_interview_date'] + 1).setValue(startTime);
@@ -1063,9 +1067,13 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
           if (colIndex['final_event_id'] !== undefined)        sheet.getRange(rowNum, colIndex['final_event_id'] + 1).setValue(result.id);
           // 再日程調整時に最終面接リマインドが再度動くように送信済みフラグを戻す
           if (colIndex['final_notification_sent'] !== undefined) sheet.getRange(rowNum, colIndex['final_notification_sent'] + 1).setValue('false');
+          sheet.getRange(rowNum, finalApplicantReminderCol + 1).setValue('');
+          sheet.getRange(rowNum, finalNoShowRequestCol + 1).setValue('');
         } else {
           // 1次面接列
           const newStatus = '1次面接待ち';
+          const firstApplicantReminderCol = ensureApplicantColumn_(sheet, headers, 'first_interview_applicant_reminder_sent_at');
+          const firstNoShowRequestCol = ensureApplicantColumn_(sheet, headers, 'first_no_show_request_sent_at');
           if (colIndex['status'] !== undefined)          sheet.getRange(rowNum, colIndex['status'] + 1).setValue(newStatus);
           if (colIndex['assignee_email'] !== undefined)  sheet.getRange(rowNum, colIndex['assignee_email'] + 1).setValue(assigneeEmail);
           if (colIndex['interview_date'] !== undefined)  sheet.getRange(rowNum, colIndex['interview_date'] + 1).setValue(startTime);
@@ -1073,6 +1081,8 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
           if (colIndex['event_id'] !== undefined)        sheet.getRange(rowNum, colIndex['event_id'] + 1).setValue(result.id);
           // 再日程調整時に1次面接リマインドが再度動くように送信済みフラグを戻す
           if (colIndex['first_interview_notification_sent'] !== undefined) sheet.getRange(rowNum, colIndex['first_interview_notification_sent'] + 1).setValue('false');
+          sheet.getRange(rowNum, firstApplicantReminderCol + 1).setValue('');
+          sheet.getRange(rowNum, firstNoShowRequestCol + 1).setValue('');
         }
 
         SpreadsheetApp.flush();
@@ -2577,6 +2587,228 @@ function recreateScheduledRejectionEmailTrigger() {
     handler: handler,
     triggerId: trigger.getUniqueId(),
     schedule: 'every 15 minutes'
+  };
+}
+
+function sendApplicantInterviewReminderEmail_(applicant, isFinal) {
+  var email = String(applicant.email || '').trim();
+  if (!email) return { success: false, skipped: true, reason: 'email_not_set' };
+
+  var when = parseDateValue_(isFinal ? applicant.final_interview_date : applicant.interview_date);
+  if (!when) return { success: false, skipped: true, reason: 'interview_date_invalid' };
+
+  var meetUrl = String(isFinal ? applicant.final_meet_url : applicant.meet_url || '').trim();
+  var dateStr = Utilities.formatDate(when, 'Asia/Tokyo', 'yyyy年MM月dd日(EEE) HH:mm');
+  var interviewLabel = isFinal ? '最終面接' : '1次面接';
+  var fullNameJa = String(applicant.name || '').trim();
+  var lastNameJa = fullNameJa.split(/[\s　]+/)[0] || fullNameJa || '応募者';
+  var subject = '【VEXUM】明日の' + interviewLabel + 'のご案内';
+
+  var html = [
+    '<p>' + lastNameJa + ' 様</p>',
+    '<p>お世話になっております。株式会社VEXUM 採用担当です。</p>',
+    '<p>明日は <strong>' + interviewLabel + '</strong> を予定しておりますので、前日リマインドのご連絡です。</p>',
+    '<table style="border-collapse:collapse;margin:16px 0;">',
+    '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">日時</td><td style="padding:6px 12px;">' + dateStr + '</td></tr>',
+    '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">形式</td><td style="padding:6px 12px;">オンライン（Google Meet）</td></tr>',
+    '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">Meet URL</td><td style="padding:6px 12px;">' + (meetUrl ? '<a href="' + meetUrl + '">' + meetUrl + '</a>' : '未設定') + '</td></tr>',
+    '</table>',
+    '<p>お時間になりましたら、上記リンクよりご参加ください。</p>',
+    '<p>どうぞよろしくお願いいたします。</p>',
+    '<p>--------------------------------------------------<br/>株式会社VEXUM<br/>採用担当<br/>--------------------------------------------------</p>'
+  ].join('\n');
+
+  MailApp.sendEmail({
+    to: email,
+    subject: subject,
+    htmlBody: html
+  });
+
+  Logger.log('[sendApplicantInterviewReminderEmail_] sent type=' + interviewLabel + ' email=' + email);
+  return { success: true, email: email, interviewType: interviewLabel };
+}
+
+function cronSendApplicantInterviewReminders() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return { firstDue: 0, firstSent: 0, finalDue: 0, finalSent: 0, failed: 0 };
+
+  var headers = data[0];
+  var idx = {};
+  headers.forEach(function(h, i) { idx[String(h || '').trim()] = i; });
+
+  var firstSentCol = ensureApplicantColumn_(sheet, headers, 'first_interview_applicant_reminder_sent_at');
+  var finalSentCol = ensureApplicantColumn_(sheet, headers, 'final_interview_applicant_reminder_sent_at');
+  idx['first_interview_applicant_reminder_sent_at'] = firstSentCol;
+  idx['final_interview_applicant_reminder_sent_at'] = finalSentCol;
+
+  var tomorrowKey = Utilities.formatDate(new Date(Date.now() + 24 * 60 * 60 * 1000), 'Asia/Tokyo', 'yyyy-MM-dd');
+  var firstDue = 0;
+  var firstSent = 0;
+  var finalDue = 0;
+  var finalSent = 0;
+  var failed = 0;
+
+  function toObj_(row) {
+    var out = {};
+    for (var i = 0; i < headers.length; i++) out[headers[i]] = row[i];
+    return out;
+  }
+
+  function isTomorrowJst_(v) {
+    var d = parseDateValue_(v);
+    if (!d) return false;
+    return Utilities.formatDate(d, 'Asia/Tokyo', 'yyyy-MM-dd') === tomorrowKey;
+  }
+
+  for (var r = 1; r < data.length; r++) {
+    var row = data[r];
+    var applicant = toObj_(row);
+
+    if (isTomorrowJst_(row[idx['interview_date']])) {
+      firstDue++;
+      if (!String(row[firstSentCol] || '').trim()) {
+        var firstRes = sendApplicantInterviewReminderEmail_(applicant, false);
+        if (firstRes && firstRes.success) {
+          sheet.getRange(r + 1, firstSentCol + 1).setValue(new Date());
+          firstSent++;
+        } else if (!(firstRes && firstRes.skipped)) {
+          failed++;
+        }
+      }
+    }
+
+    if (isTomorrowJst_(row[idx['final_interview_date']])) {
+      finalDue++;
+      if (!String(row[finalSentCol] || '').trim()) {
+        var finalRes = sendApplicantInterviewReminderEmail_(applicant, true);
+        if (finalRes && finalRes.success) {
+          sheet.getRange(r + 1, finalSentCol + 1).setValue(new Date());
+          finalSent++;
+        } else if (!(finalRes && finalRes.skipped)) {
+          failed++;
+        }
+      }
+    }
+  }
+
+  Logger.log('[cronSendApplicantInterviewReminders] firstDue=' + firstDue + ' firstSent=' + firstSent + ' finalDue=' + finalDue + ' finalSent=' + finalSent + ' failed=' + failed);
+  return { firstDue: firstDue, firstSent: firstSent, finalDue: finalDue, finalSent: finalSent, failed: failed, tomorrowKey: tomorrowKey };
+}
+
+function ensureDailyApplicantInterviewReminderTrigger() {
+  var handler = 'cronSendApplicantInterviewReminders';
+  var triggers = ScriptApp.getProjectTriggers();
+  var deleted = 0;
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === handler) {
+      ScriptApp.deleteTrigger(triggers[i]);
+      deleted++;
+    }
+  }
+
+  var trigger = ScriptApp.newTrigger(handler)
+    .timeBased()
+    .atHour(19)
+    .everyDays(1)
+    .inTimezone('Asia/Tokyo')
+    .create();
+
+  var result = {
+    handler: handler,
+    deleted: deleted,
+    createdTriggerId: trigger.getUniqueId(),
+    timezone: 'Asia/Tokyo',
+    hour: 19
+  };
+  Logger.log('[ensureDailyApplicantInterviewReminderTrigger] ' + JSON.stringify(result));
+  return result;
+}
+
+function sendNoShowCheckRequestByApplicantId(applicantId, interviewType) {
+  var normalizedType = String(interviewType || 'first').trim().toLowerCase() === 'final' ? 'final' : 'first';
+  var applicant = findApplicantById_(applicantId);
+  var interviewDate = normalizedType === 'final' ? applicant['final_interview_date'] : applicant['interview_date'];
+  var meetUrl = normalizedType === 'final' ? applicant['final_meet_url'] : applicant['meet_url'];
+  var interviewer = normalizedType === 'final' ? applicant['final_assignee_email'] : applicant['assignee_email'];
+  var sentAtColName = normalizedType === 'final' ? 'final_no_show_request_sent_at' : 'first_no_show_request_sent_at';
+  var interviewLabel = normalizedType === 'final' ? '最終面接' : '1次面接';
+
+  var parsedDate = parseDateValue_(interviewDate);
+  if (!parsedDate) throw new Error(interviewLabel + ' の日時が未設定です。');
+
+  var channel = getProperty('SLACK_APPLICANT_CONFIRM_CHANNEL')
+    || getProperty('SLACK_FIRST_INTERVIEW_CHANNEL')
+    || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!channel) throw new Error('Slack 通知チャンネルが設定されていません。SLACK_APPLICANT_CONFIRM_CHANNEL を設定してください。');
+
+  var sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var sentAtCol = ensureApplicantColumn_(sheet, headers, sentAtColName);
+  var idCol = headers.indexOf('id');
+  var rowNum = -1;
+  var sentAtRaw = '';
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][idCol] || '').trim() === String(applicantId).trim()) {
+      rowNum = i + 1;
+      sentAtRaw = String(data[i][sentAtCol] || '').trim();
+      break;
+    }
+  }
+  if (rowNum === -1) throw new Error('指定された応募者が見つかりません: ' + applicantId);
+  if (sentAtRaw) {
+    return {
+      success: true,
+      skipped: true,
+      reason: 'already_sent',
+      applicantId: applicantId,
+      interviewType: normalizedType,
+      sentAt: sentAtRaw
+    };
+  }
+
+  var when = Utilities.formatDate(parsedDate, 'Asia/Tokyo', 'yyyy/MM/dd(EEE) HH:mm');
+  var text = [
+    '【各種依頼】応募者確認依頼',
+    '対象: *' + (applicant['name'] || '-') + '*',
+    '媒体: `' + (applicant['recruiting_channel'] || '未設定') + '`',
+    '面接種別: `' + interviewLabel + '`',
+    '予定時刻: `' + when + '`',
+    '担当者: `' + (interviewer || '未設定') + '`',
+    '個人メール: `' + (applicant['email'] || '未設定') + '`',
+    '電話番号: `' + (applicant['phone'] || '未設定') + '`',
+    'Meet: ' + (meetUrl || '-'),
+    '',
+    '応募者が面接に入室していないため、連絡確認をお願いします。'
+  ].join('\n');
+
+  var response = sendSlackRequest('chat.postMessage', {
+    channel: channel,
+    text: '【各種依頼】応募者確認依頼',
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: '📨 各種依頼: 応募者確認依頼', emoji: true } },
+      { type: 'section', text: { type: 'mrkdwn', text: text } },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: 'Applicant ID: `' + String(applicantId) + '` / type: `' + normalizedType + '`' }] }
+    ]
+  });
+
+  if (!response || !response.ok) {
+    throw new Error('Slack送信に失敗しました: ' + JSON.stringify(response));
+  }
+
+  sheet.getRange(rowNum, sentAtCol + 1).setValue(new Date());
+  Logger.log('[sendNoShowCheckRequestByApplicantId] applicantId=' + applicantId + ' type=' + normalizedType + ' channel=' + channel);
+  return {
+    success: true,
+    applicantId: applicantId,
+    interviewType: normalizedType,
+    channel: channel,
+    sentAtJst: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm')
   };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { LayoutGrid, Calendar, TrendingUp, Target, BarChart3, MessageSquare, Menu, X, Send, Bot, User, Users } from "lucide-react";
+import { LayoutGrid, Calendar, TrendingUp, Target, BarChart3, MessageSquare, Menu, X, Send, Bot, User, Users, FileText } from "lucide-react";
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -81,6 +81,7 @@ export default function ChatbotPage() {
             { icon: <BarChart3 className="w-4 h-4" />, label: "広告レポート", href: "/ad-media" },
             { icon: <BarChart3 className="w-4 h-4" />, label: "現状分析", href: "/attributes" },
             { icon: <Users className="w-4 h-4" />, label: "メンバー詳細", href: "/members" },
+            { icon: <FileText className="w-4 h-4" />, label: "各種依頼", href: "/requests" },
             { icon: <MessageSquare className="w-4 h-4" />, label: "フローQ&A", href: "/chatbot", active: true },
           ].map(({ icon, label, href, active }) => (
             <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? "bg-blue-500/20 text-white" : "text-gray-400 hover:text-gray-200 hover:bg-white/5"}`}>

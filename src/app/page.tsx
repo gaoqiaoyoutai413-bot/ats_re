@@ -5,7 +5,7 @@ import {
     LayoutGrid, List, Plus, Search, Filter, X, Star, AlertCircle,
     Calendar, Mail, Video, ChevronRight, Clock, Save, MoreHorizontal,
     Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu, Edit, Edit3, BarChart3,
-    Sparkles, Upload, Loader, HelpCircle
+    Sparkles, Upload, Loader, HelpCircle, FileText
 } from 'lucide-react';
 
 // ─── 型定義 ───────────────────────────────────────────────
@@ -1381,6 +1381,7 @@ export default function DashboardPage() {
                             { icon: <BarChart3 className="w-4 h-4" />, label: '広告レポート', href: '/ad-media' },
                             { icon: <BarChart3 className="w-4 h-4" />, label: '現状分析', href: '/attributes' },
                             { icon: <Users className="w-4 h-4" />, label: 'メンバー詳細', href: '/members' },
+                            { icon: <FileText className="w-4 h-4" />, label: '各種依頼', href: '/requests' },
                         ].map(({ icon, label, href, active }) => (
                             <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? 'bg-blue-500/20 text-white' : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'}`}>
                                 {icon}{label}

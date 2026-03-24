@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3, Users } from "lucide-react";
+import { LayoutGrid, Calendar, TrendingUp, Target, X, Menu, BarChart3, Users, FileText } from "lucide-react";
 import { HelpButton } from "@/components/HelpButton";
 import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip } from "recharts";
 
@@ -36,6 +36,8 @@ interface AttributeStat {
 
 const HIRED_STATUSES = new Set(["社員情報登録中", "研修開始待ち", "研修中", "常駐前"]);
 const FAILED_STATUSES = new Set(["1次不合格", "最終不合格"]);
+const ATTRIBUTE_TARGET_PREFIX = "__ATTR_TARGET__:";
+const MEDIA_COST_PREFIX = "__MEDIA_COST__:";
 const AFTER_FIRST_RESULT_STATUSES = new Set([
   "1次面接待ち",
   "最終面接調整中",
@@ -135,6 +137,7 @@ export default function CurrentAnalysisPage() {
   const [rows, setRows] = useState<Applicant[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [allGoals, setAllGoals] = useState<Record<string, Record<string, string | number>>>({});
   const [targetByAttribute, setTargetByAttribute] = useState<Record<string, string>>({});
   const [mediaCost, setMediaCost] = useState<Record<string, string>>({});
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -153,9 +156,11 @@ export default function CurrentAnalysisPage() {
       const data = await res.json();
       const applicants = data.applicants || (Array.isArray(data) ? data : []);
       setRows(Array.isArray(applicants) ? applicants : []);
+      setAllGoals(data.kpiGoals && typeof data.kpiGoals === "object" ? data.kpiGoals : {});
     } catch (e) {
       console.error("現状分析データ取得失敗", e);
       setRows([]);
+      setAllGoals({});
     } finally {
       setLoading(false);
     }
@@ -175,6 +180,23 @@ export default function CurrentAnalysisPage() {
     () => rows.filter((r) => isInRecentMonthsFromTarget(r.created_at, selectedMonth, 3)),
     [rows, selectedMonth]
   );
+
+  useEffect(() => {
+    const monthGoals = allGoals[selectedMonth] || {};
+    const nextTargets: Record<string, string> = {};
+    const nextCosts: Record<string, string> = {};
+
+    Object.entries(monthGoals).forEach(([key, value]) => {
+      if (key.startsWith(ATTRIBUTE_TARGET_PREFIX)) {
+        nextTargets[key.slice(ATTRIBUTE_TARGET_PREFIX.length)] = String(value ?? "");
+      } else if (key.startsWith(MEDIA_COST_PREFIX)) {
+        nextCosts[key.slice(MEDIA_COST_PREFIX.length)] = String(value ?? "");
+      }
+    });
+
+    setTargetByAttribute(nextTargets);
+    setMediaCost(nextCosts);
+  }, [allGoals, selectedMonth]);
 
   const stats = useMemo(() => {
     const currentMap = new Map<string, {
@@ -443,6 +465,7 @@ export default function CurrentAnalysisPage() {
             { icon: <BarChart3 className="w-4 h-4" />, label: "広告レポート", href: "/ad-media" },
             { icon: <BarChart3 className="w-4 h-4" />, label: "現状分析", href: "/attributes", active: true },
             { icon: <Users className="w-4 h-4" />, label: "メンバー詳細", href: "/members" },
+            { icon: <FileText className="w-4 h-4" />, label: "各種依頼", href: "/requests" },
           ].map(({ icon, label, href, active }) => (
             <a key={label} href={href} className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${active ? "bg-blue-500/20 text-white" : "text-gray-400 hover:text-gray-200 hover:bg-white/5"}`}>
               {icon}{label}
@@ -603,14 +626,9 @@ export default function CurrentAnalysisPage() {
                           <td className="px-4 py-3 text-sm font-semibold text-gray-900">{row.attribute}</td>
                           <td className="px-4 py-3 text-sm text-right font-bold text-emerald-600">{row.hired}</td>
                           <td className="px-4 py-3 text-sm text-right">
-                            <input
-                              type="number"
-                              min={0}
-                              value={targetByAttribute[row.attribute] || ""}
-                              onChange={(e) => setTargetByAttribute((prev) => ({ ...prev, [row.attribute]: e.target.value }))}
-                              className="w-20 text-right border border-gray-200 rounded-lg px-2 py-1 text-sm font-semibold"
-                              placeholder="0"
-                            />
+                            <span className="inline-flex min-w-20 justify-end rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-sm font-semibold text-gray-900">
+                              {targetByAttribute[row.attribute] || "-"}
+                            </span>
                           </td>
                           <td className="px-4 py-3 text-sm text-right font-black text-rose-600">{row.remaining}</td>
                           <td className={`px-4 py-3 text-sm font-black ${statusClass}`}>{statusLabel}</td>
@@ -702,6 +720,7 @@ export default function CurrentAnalysisPage() {
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-6">
               <div className="px-5 py-4 border-b border-gray-100">
                 <p className="text-sm font-black text-gray-900">媒体費入力とCPA（簡易）</p>
+                <p className="text-xs text-gray-500 mt-1">媒体費は月間目標設定ページで編集します</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px]">
@@ -719,14 +738,9 @@ export default function CurrentAnalysisPage() {
                         <td className="px-4 py-3 text-sm font-semibold text-gray-900">{m.media}</td>
                         <td className="px-4 py-3 text-sm text-right font-bold text-emerald-600">{m.hired}</td>
                         <td className="px-4 py-3 text-sm text-right">
-                          <input
-                            type="number"
-                            min={0}
-                            value={mediaCost[m.media] || ""}
-                            onChange={(e) => setMediaCost((prev) => ({ ...prev, [m.media]: e.target.value }))}
-                            className="w-36 text-right border border-gray-200 rounded-lg px-2 py-1 text-sm font-semibold"
-                            placeholder="0"
-                          />
+                          <span className="inline-flex min-w-24 justify-end rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-sm font-semibold text-gray-900">
+                            {mediaCost[m.media] ? Number(mediaCost[m.media]).toLocaleString() : "-"}
+                          </span>
                         </td>
                         <td className="px-4 py-3 text-sm text-right font-black text-gray-900">{m.cpa === null ? "-" : m.cpa.toLocaleString()}</td>
                       </tr>
