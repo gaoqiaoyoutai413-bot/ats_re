@@ -2594,6 +2594,7 @@ function cronProcessTeamAssignments() {
   var statusCol = headers.indexOf('status');
   var teamCol = headers.indexOf('assigned_team');
   var scheduledCol = ensureApplicantColumn_(sheet, headers, 'team_assignment_scheduled_for');
+  var assignedAtCol = ensureApplicantColumn_(sheet, headers, 'team_assigned_at');
 
   if (idCol === -1 || statusCol === -1) throw new Error('id/status 列が見つかりません');
 
@@ -2620,9 +2621,10 @@ function cronProcessTeamAssignments() {
     var assignedTeam = String(data[i][teamCol] || '').trim();
     var newStatus = assignedTeam || '配属先未定';
 
-    // ステータスをアサイン先チーム名に更新し、予定日時をクリア
+    // ステータスをアサイン先チーム名に更新し、予定日時をクリア、配属確定日時を記録
     sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
     sheet.getRange(i + 1, scheduledCol + 1).setValue('');
+    sheet.getRange(i + 1, assignedAtCol + 1).setValue(now);
     processed++;
 
     Logger.log('[cronProcessTeamAssignments] Updated applicant ' + id + ' to ' + newStatus);
@@ -2630,6 +2632,130 @@ function cronProcessTeamAssignments() {
 
   Logger.log('[cronProcessTeamAssignments] processed=' + processed + ' skipped=' + skipped);
   return { total: data.length - 1, processed: processed, skipped: skipped };
+}
+
+}
+
+/**
+ * 毎週日曜10時に実行し、直近1週間でチーム配属されたメンバーの名刺発行依頼をSlackに通知するバッチ処理
+ */
+function cronRequestBusinessCards() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return { total: 0, sent: 0, skipped: 0 };
+
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var nameCol = headers.indexOf('name');
+  var emailCol = headers.indexOf('email');
+  var teamCol = headers.indexOf('assigned_team');
+  var assignedAtCol = headers.indexOf('team_assigned_at');
+  
+  if (idCol === -1 || nameCol === -1 || assignedAtCol === -1 || teamCol === -1) {
+    Logger.log('[cronRequestBusinessCards] 必要な列が存在しないためスキップします (team_assigned_atなどが無いか、まだ一度も処理されていません)');
+    return { error: 'Missing required columns' };
+  }
+  
+  var requestedAtCol = ensureApplicantColumn_(sheet, headers, 'business_card_requested_at');
+
+  var now = new Date();
+  var oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  var targetMembersByTeam = {};
+  var matchCount = 0;
+
+  for (var i = 1; i < data.length; i++) {
+    var id = String(data[i][idCol] || '').trim();
+    if (!id) continue;
+
+    var assignedAt = parseDateValue_(data[i][assignedAtCol]);
+    if (!assignedAt) continue;
+
+    var requestedAtRaw = String(data[i][requestedAtCol] || '').trim();
+    if (requestedAtRaw) continue; // 既に依頼済み
+
+    // 配属日時が1週間以内か判定
+    if (assignedAt.getTime() < oneWeekAgo.getTime() || assignedAt.getTime() > now.getTime()) {
+      continue;
+    }
+
+    var team = String(data[i][teamCol] || '').trim() || '配属先未定';
+    var name = String(data[i][nameCol] || '').trim() || '名前なし';
+    var email = String(data[i][emailCol] || '').trim() || 'メールなし';
+
+    if (!targetMembersByTeam[team]) {
+      targetMembersByTeam[team] = [];
+    }
+    targetMembersByTeam[team].push({
+      row: i + 1,
+      id: id,
+      name: name,
+      email: email,
+      team: team
+    });
+    matchCount++;
+  }
+
+  if (matchCount === 0) {
+    Logger.log('[cronRequestBusinessCards] 直近1週間の新規配属メンバー（未依頼）はいませんでした。');
+    return { result: 'no_targets' };
+  }
+
+  // Slackメッセージ構築
+  var blocks = [
+    {
+      type: "header",
+      text: { type: "plain_text", text: "📇 【名刺発行依頼】新規配属メンバー", emoji: true }
+    },
+    {
+      type: "section",
+      text: { type: "mrkdwn", text: "以下のメンバーが直近1週間で各チームへ配属されました。\\n名刺の発行手続きをお願いいたします。" }
+    }
+  ];
+
+  for (var teamName in targetMembersByTeam) {
+    if (!targetMembersByTeam.hasOwnProperty(teamName)) continue;
+    
+    var membersList = targetMembersByTeam[teamName].map(function(m) {
+      return "• *" + m.name + "* (" + m.email + ")";
+    }).join("\\n");
+
+    blocks.push({ type: "divider" });
+    blocks.push({
+      type: "section",
+      text: { type: "mrkdwn", text: "*■ " + teamName + "*\\n" + membersList }
+    });
+  }
+
+  // Slackへ送信
+  var channel = getProperty('SLACK_BUSINESS_CARD_CHANNEL') || getProperty('SLACK_FINAL_INTERVIEW_CHANNEL');
+  if (!channel) {
+    Logger.log('[cronRequestBusinessCards] エラー: SLACK_BUSINESS_CARD_CHANNEL が設定されていません。');
+    return { error: 'Channel not configured' };
+  }
+
+  var res = sendSlackRequest('chat.postMessage', {
+    channel: channel,
+    blocks: blocks,
+    text: "名刺発行依頼: " + matchCount + "名の新規配属メンバーがいます。"
+  });
+
+  if (res && res.ok) {
+    // 成功したら依頼済み日時を記録
+    for (var t in targetMembersByTeam) {
+      if (!targetMembersByTeam.hasOwnProperty(t)) continue;
+      var mems = targetMembersByTeam[t];
+      for (var j = 0; j < mems.length; j++) {
+        sheet.getRange(mems[j].row, requestedAtCol + 1).setValue(now);
+      }
+    }
+    Logger.log('[cronRequestBusinessCards] ' + matchCount + '名の依頼をSlackへ送信完了しました。');
+    return { success: true, count: matchCount };
+  } else {
+    Logger.log('[cronRequestBusinessCards] Slack通知に失敗しました: ' + JSON.stringify(res));
+    return { success: false, error: 'Slack api error', details: res };
+  }
 }
 
 function recreateScheduledRejectionEmailTrigger() {
