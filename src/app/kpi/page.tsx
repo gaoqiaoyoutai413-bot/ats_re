@@ -283,10 +283,10 @@ export default function KpiGoalsPage() {
                     <p className="text-[9px] font-bold text-gray-600 uppercase tracking-widest px-2 mb-2">メインメニュー</p>
                     {[
                         { icon: <LayoutGrid className="w-4 h-4" />, label: 'ダッシュボード', href: '/' },
-                        { icon: <Calendar className="w-4 h-4" />, label: '面接カレンダー', href: '/calendar' },
+
                         { icon: <TrendingUp className="w-4 h-4" />, label: 'レポート', href: '/reports' },
                         { icon: <Target className="w-4 h-4" />, label: '月間目標設定', href: '/kpi', active: true },
-                        { icon: <BarChart3 className="w-4 h-4" />, label: '広告レポート', href: '/ad-media' },
+
                         { icon: <BarChart3 className="w-4 h-4" />, label: '現状分析', href: '/attributes' },
                         { icon: <Users className="w-4 h-4" />, label: 'メンバー詳細', href: '/members' },
                         { icon: <FileText className="w-4 h-4" />, label: '各種依頼', href: '/requests' },
