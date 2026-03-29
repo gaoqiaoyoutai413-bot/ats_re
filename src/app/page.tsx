@@ -42,6 +42,7 @@ interface Applicant {
     graduate_year?: string;
     grade?: string;
     created_at: string;
+    assigned_team?: string;
 }
 
 const ATTRIBUTE_OPTIONS = [
@@ -330,6 +331,27 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
     const [notes, setNotes] = useState(applicant.notes || '');
     const [grade, setGrade] = useState(applicant.grade || '');
 
+    // チーム配属
+    const [teamOptions, setTeamOptions] = useState<string[]>([]);
+    const [selectedTeam, setSelectedTeam] = useState(applicant.assigned_team || '');
+
+    useEffect(() => {
+        (async () => {
+            try {
+                const res = await fetch('/api/gas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'get_members' }),
+                });
+                const data = await res.json();
+                const teams = Array.isArray(data) ? data : (data.teams || data.members || []);
+                setTeamOptions(teams.map((t: any) => t.teamName).filter(Boolean));
+            } catch (e) {
+                console.error('チーム一覧取得失敗', e);
+            }
+        })();
+    }, []);
+
     // スコア (5点満点)
     const [motivationScore, setMotivationScore] = useState(Number(applicant.motivation_score) || 0);
     const [gritScore, setGritScore] = useState(Number(applicant.grit_score) || 0);
@@ -536,6 +558,21 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                     ))}
                                 </select>
                             </div>
+                            {status === '最終合格' && (
+                                <div className="bg-emerald-50/80 p-3 rounded-xl col-span-2 border border-emerald-100">
+                                    <p className="text-[9px] font-bold text-emerald-600 mb-1">配属候補チーム</p>
+                                    <select
+                                        value={selectedTeam}
+                                        onChange={(e) => setSelectedTeam(e.target.value)}
+                                        className="w-full text-sm font-bold p-2.5 mt-1 rounded-lg border border-emerald-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/50 bg-white text-gray-700"
+                                    >
+                                        <option value="">未定</option>
+                                        {teamOptions.map(t => (
+                                            <option key={t} value={t}>{t}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                         </div>
                     </section>
 
@@ -814,7 +851,8 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                             grit_score: gritScore,
                                             client_aptitude_score: clientAptitudeScore,
                                             intelligence_ai_score: intelligenceAiScore,
-                                            vexum_fit_score: vexumFitScore
+                                            vexum_fit_score: vexumFitScore,
+                                            assigned_team: status === '最終合格' ? selectedTeam : undefined
                                         }
                                     }),
                                 });
@@ -1196,7 +1234,32 @@ export default function DashboardPage() {
     const [currentPhase, setCurrentPhase] = useState<PhaseType>('Phase A');
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
-    const handleInlineStatusChange = useCallback(async (applicantId: string, newStatus: string) => {
+    // チーム配属モーダル用
+    const [teamModalOpen, setTeamModalOpen] = useState(false);
+    const [teamModalApplicantId, setTeamModalApplicantId] = useState('');
+    const [teamModalApplicantName, setTeamModalApplicantName] = useState('');
+    const [teamModalSelectedTeam, setTeamModalSelectedTeam] = useState('');
+    const [teamOptions, setTeamOptions] = useState<string[]>([]);
+
+    useEffect(() => {
+        (async () => {
+            try {
+                const res = await fetch('/api/gas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'get_members' }),
+                });
+                const data = await res.json();
+                const teams = Array.isArray(data) ? data : (data.teams || data.members || []);
+                setTeamOptions(teams.map((t: any) => t.teamName).filter(Boolean));
+            } catch (e) {
+                console.error('チーム一覧取得失敗', e);
+            }
+        })();
+    }, []);
+
+    // チーム選択後の最終合格ステータス更新を実行するヘルパー
+    const executeStatusChangeWithTeam = useCallback(async (applicantId: string, newStatus: string, assignedTeam?: string) => {
         const applicant = applicants.find(a => a.id === applicantId);
         if (!applicant) return;
 
@@ -1207,27 +1270,20 @@ export default function DashboardPage() {
             shouldNotifyFinal = true;
         }
 
-        if (newStatus === '社員情報登録中' && applicant.status !== '社員情報登録中') {
-            if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
-                return; // キャンセルされたら何もしない
-            }
-            shouldOnboard = true;
-        } else if ((newStatus === '1次不合格' || newStatus === '最終不合格') && applicant.status !== newStatus) {
-            if (!confirm(`${applicant.name} さんのステータスを「${newStatus}」に変更します。\n候補者への不合格お見送りメールは翌日10:00(JST)に自動送信されます。よろしいですか？`)) {
-                return;
-            }
-        }
-
         // 楽観的更新（先にUIを変える）
-        setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, status: newStatus } : a));
+        setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, status: newStatus, assigned_team: assignedTeam || a.assigned_team } : a));
         try {
+            const updateData: Record<string, string | undefined> = { status: newStatus };
+            if (assignedTeam !== undefined) {
+                updateData.assigned_team = assignedTeam;
+            }
             await fetch('/api/gas', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'update_applicant',
                     applicant_id: applicantId,
-                    data: { status: newStatus },
+                    data: updateData,
                 }),
             });
 
@@ -1281,6 +1337,32 @@ export default function DashboardPage() {
             // fetchData();
         }
     }, [applicants]);
+
+    const handleInlineStatusChange = useCallback(async (applicantId: string, newStatus: string) => {
+        const applicant = applicants.find(a => a.id === applicantId);
+        if (!applicant) return;
+
+        // 最終合格の場合はチーム選択モーダルを表示
+        if (newStatus === '最終合格' && applicant.status !== '最終合格') {
+            setTeamModalApplicantId(applicantId);
+            setTeamModalApplicantName(applicant.name);
+            setTeamModalSelectedTeam('');
+            setTeamModalOpen(true);
+            return;
+        }
+
+        if (newStatus === '社員情報登録中' && applicant.status !== '社員情報登録中') {
+            if (!confirm(`${applicant.name} さんのステータスを「社員情報登録中」に変更します。\nオンボーディング処理（Workspace作成・Slack招待・案内メール送信）が自動実行されますが、よろしいですか？`)) {
+                return;
+            }
+        } else if ((newStatus === '1次不合格' || newStatus === '最終不合格') && applicant.status !== newStatus) {
+            if (!confirm(`${applicant.name} さんのステータスを「${newStatus}」に変更します。\n候補者への不合格お見送りメールは翌日10:00(JST)に自動送信されます。よろしいですか？`)) {
+                return;
+            }
+        }
+
+        await executeStatusChangeWithTeam(applicantId, newStatus);
+    }, [applicants, executeStatusChangeWithTeam]);
 
     const fetchData = useCallback(async () => {
         try {
@@ -1520,6 +1602,57 @@ export default function DashboardPage() {
                             fetchData();
                         }}
                     />
+                )}
+
+                {/* チーム選択モーダル（インラインステータス変更時・最終合格用） */}
+                {teamModalOpen && (
+                    <div className="fixed inset-0 z-[60] flex items-center justify-center" onClick={() => setTeamModalOpen(false)}>
+                        <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+                        <div className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 p-6 space-y-5 animate-[fadeInUp_0.2s_ease]" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-lg font-extrabold text-gray-900 flex items-center gap-2">
+                                    <span className="w-1.5 h-6 bg-emerald-500 rounded-full inline-block"></span>
+                                    最終合格 - チーム配属
+                                </h3>
+                                <button onClick={() => setTeamModalOpen(false)} className="p-1.5 hover:bg-gray-100 rounded-xl transition-colors">
+                                    <X className="w-5 h-5 text-gray-400" />
+                                </button>
+                            </div>
+                            <p className="text-sm text-gray-500">
+                                <span className="font-bold text-gray-700">{teamModalApplicantName}</span> さんのステータスを「最終合格」に変更します。配属候補チームを選択してください。
+                            </p>
+                            <div className="space-y-2">
+                                <label className="text-xs font-bold text-emerald-600 uppercase tracking-wide">配属候補チーム</label>
+                                <select
+                                    value={teamModalSelectedTeam}
+                                    onChange={(e) => setTeamModalSelectedTeam(e.target.value)}
+                                    className="w-full text-sm font-bold p-3 rounded-xl border border-emerald-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/50 bg-emerald-50/50 text-gray-700"
+                                >
+                                    <option value="">未定</option>
+                                    {teamOptions.map(t => (
+                                        <option key={t} value={t}>{t}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="flex gap-3 pt-2">
+                                <button
+                                    onClick={() => setTeamModalOpen(false)}
+                                    className="flex-1 py-3 rounded-xl font-bold text-sm text-gray-500 bg-gray-100 hover:bg-gray-200 transition-colors"
+                                >
+                                    キャンセル
+                                </button>
+                                <button
+                                    onClick={async () => {
+                                        setTeamModalOpen(false);
+                                        await executeStatusChangeWithTeam(teamModalApplicantId, '最終合格', teamModalSelectedTeam);
+                                    }}
+                                    className="flex-1 py-3 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-lg shadow-emerald-200"
+                                >
+                                    確定する
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 )}
             </div>
         </div>
