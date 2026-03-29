@@ -2634,8 +2634,6 @@ function cronProcessTeamAssignments() {
   return { total: data.length - 1, processed: processed, skipped: skipped };
 }
 
-}
-
 /**
  * 毎週日曜10時に実行し、直近1週間でチーム配属されたメンバーの名刺発行依頼をSlackに通知するバッチ処理
  */
