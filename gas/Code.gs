@@ -813,6 +813,11 @@ function updateApplicant(applicantId, data) {
         rejectionEmailSchedule = scheduleRejectionEmail(applicantId);
       }
       if (newStatus === '社員情報登録中' && previousStatus !== '社員情報登録中') {
+        var scheduledCol = ensureApplicantColumn_(sheet, headers, 'team_assignment_scheduled_for');
+        var scheduleAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        sheet.getRange(rowNum, scheduledCol + 1).setValue(scheduleAt);
+        Logger.log('[updateApplicant] scheduled team assignment for ' + applicantId + ' at ' + scheduleAt.toISOString());
+        
         transitionNotifications = notifyOnboardingTransitionByApplicantId_(applicantId, {
           assignedTeam: data.assigned_team || ''
         });
@@ -2572,6 +2577,59 @@ function cronSendScheduledRejectionEmails() {
 
   Logger.log('[cronSendScheduledRejectionEmails] due=' + due + ' sent=' + sent + ' failed=' + failed);
   return { total: data.length - 1, due: due, sent: sent, failed: failed };
+}
+
+/**
+ * 「社員情報登録中」へ変更してから1日経過した応募者のステータスを配属先チーム名に自動更新するバッチ処理
+ */
+function cronProcessTeamAssignments() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
+  if (!sheet) throw new Error('Applicants シートが見つかりません');
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return { total: 0, processed: 0, skipped: 0 };
+
+  var headers = data[0];
+  var idCol = headers.indexOf('id');
+  var statusCol = headers.indexOf('status');
+  var teamCol = headers.indexOf('assigned_team');
+  var scheduledCol = ensureApplicantColumn_(sheet, headers, 'team_assignment_scheduled_for');
+
+  if (idCol === -1 || statusCol === -1) throw new Error('id/status 列が見つかりません');
+
+  var now = new Date();
+  var processed = 0;
+  var skipped = 0;
+
+  for (var i = 1; i < data.length; i++) {
+    var id = String(data[i][idCol] || '').trim();
+    if (!id) continue;
+
+    var status = String(data[i][statusCol] || '').trim();
+    if (status !== '社員情報登録中') continue;
+
+    var scheduledAt = parseDateValue_(data[i][scheduledCol]);
+    if (!scheduledAt) continue;
+    
+    // 予定時刻を過ぎているか判定
+    if (scheduledAt.getTime() > now.getTime()) {
+      skipped++;
+      continue;
+    }
+
+    var assignedTeam = String(data[i][teamCol] || '').trim();
+    var newStatus = assignedTeam || '配属先未定';
+
+    // ステータスをアサイン先チーム名に更新し、予定日時をクリア
+    sheet.getRange(i + 1, statusCol + 1).setValue(newStatus);
+    sheet.getRange(i + 1, scheduledCol + 1).setValue('');
+    processed++;
+
+    Logger.log('[cronProcessTeamAssignments] Updated applicant ' + id + ' to ' + newStatus);
+  }
+
+  Logger.log('[cronProcessTeamAssignments] processed=' + processed + ' skipped=' + skipped);
+  return { total: data.length - 1, processed: processed, skipped: skipped };
 }
 
 function recreateScheduledRejectionEmailTrigger() {
