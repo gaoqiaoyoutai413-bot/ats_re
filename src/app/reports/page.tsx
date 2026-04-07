@@ -56,6 +56,17 @@ const STATUS_GROUPS = {
 
 // ─── コンポーネント ──────────────────────────────────────────
 
+function getISOWeekString(dateRaw: string | Date | undefined): string | null {
+    if (!dateRaw) return null;
+    const d = new Date(dateRaw);
+    if (isNaN(d.getTime())) return null;
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+    const week1 = new Date(d.getFullYear(), 0, 4);
+    const weekNum = 1 + Math.round(((d.getTime() - week1.getTime()) / 86400000 - 3 + (week1.getDay() + 6) % 7) / 7);
+    return `${d.getFullYear()}-W${String(weekNum).padStart(2, '0')}`;
+}
+
 function MultiSelectFilter({ label, options, selected, onChange }: {
     label: string, options: string[], selected: string[], onChange: (val: string[]) => void
 }) {
@@ -125,6 +136,8 @@ export default function ReportsPage() {
     const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
     const [selectedAssignees, setSelectedAssignees] = useState<string[]>([]);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [reportMode, setReportMode] = useState<'month' | 'week'>('month');
+    const [selectedPeriod, setSelectedPeriod] = useState('');
 
     const fetchData = useCallback(async () => {
         try {
@@ -297,25 +310,41 @@ export default function ReportsPage() {
             };
         };
 
-        const overall = calculateMetrics(filteredApplicants);
+        // 全体KPIなどは期間フィルターがセットされていれば絞り込む
+        let periodFiltered = filteredApplicants;
+        if (selectedPeriod) {
+            periodFiltered = filteredApplicants.filter(a => {
+                const dateKey = reportMode === 'month'
+                    ? (a.created_at ? a.created_at.substring(0, 7) : '')
+                    : getISOWeekString(a.created_at);
+                return dateKey === selectedPeriod;
+            });
+        }
+        const overall = calculateMetrics(periodFiltered);
 
-        // 月次集計
-        const monthlyMap: Record<string, Applicant[]> = {};
+        // 推移集計 (月次・週次)
+        const trendMap: Record<string, Applicant[]> = {};
         filteredApplicants.forEach(a => {
-            const d = a.created_at ? new Date(a.created_at) : new Date();
-            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-            if (!monthlyMap[key]) monthlyMap[key] = [];
-            monthlyMap[key].push(a);
+            let key = '';
+            if (reportMode === 'month') {
+                const d = a.created_at ? new Date(a.created_at) : new Date();
+                key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            } else {
+                key = getISOWeekString(a.created_at) || '未設定';
+            }
+            if (!trendMap[key]) trendMap[key] = [];
+            trendMap[key].push(a);
         });
 
-        const monthlyStats: MonthlyStat[] = Object.entries(monthlyMap)
+        const monthlyStats: MonthlyStat[] = Object.entries(trendMap)
+            .filter(([k]) => k !== '未設定')
             .map(([month, list]) => ({
                 month,
                 counts: calculateMetrics(list),
-                goals: kpiGoals[month] || {}
+                goals: reportMode === 'month' ? (kpiGoals[month] || {}) : {}
             }))
             .sort((a, b) => b.month.localeCompare(a.month)) // 新しい順
-            .slice(0, 6); // 直近6ヶ月
+            .slice(0, 6); // 直近6件
 
         // ファネルデータ（全体用）
         const funnelData = [
@@ -330,7 +359,7 @@ export default function ReportsPage() {
 
         // 媒体別
         const channels: Record<string, number> = {};
-        filteredApplicants.forEach(a => {
+        periodFiltered.forEach(a => {
             let c = a.recruiting_channel || '未設定';
             if (c === 'Wantedly(スカウト)') c = 'Wantedly';
             if (c === 'インフラ(スカウト)') c = 'インフラ';
@@ -359,7 +388,7 @@ export default function ReportsPage() {
         const reportChannels = Array.from(dynamicChannels).sort();
 
         return { overall, monthlyStats, funnelData, channelData, reportChannels };
-    }, [filteredApplicants, kpiGoals]);
+    }, [filteredApplicants, kpiGoals, reportMode, selectedPeriod]);
 
     if (loading) {
         return (
@@ -448,6 +477,33 @@ export default function ReportsPage() {
                         <div className="flex items-center gap-2 mb-2">
                             <Filter className="w-4 h-4 text-blue-500" />
                             <h3 className="text-xs font-black text-gray-700 uppercase tracking-wider">レポート絞り込み</h3>
+                        </div>
+                        <div className="flex flex-col gap-4 mb-4 pb-4 border-b border-gray-100">
+                            <div className="flex gap-2">
+                                <button 
+                                   onClick={() => { setReportMode('month'); setSelectedPeriod(''); }} 
+                                   className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${reportMode === 'month' ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
+                                >月間表示</button>
+                                <button 
+                                   onClick={() => { setReportMode('week'); setSelectedPeriod(''); }} 
+                                   className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${reportMode === 'week' ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}
+                                >週間表示</button>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">対象期間 (詳細分析用)</span>
+                                <input 
+                                    type={reportMode === 'month' ? 'month' : 'week'} 
+                                    value={selectedPeriod} 
+                                    onChange={(e) => setSelectedPeriod(e.target.value)} 
+                                    className="bg-white border border-gray-200 px-3 py-1.5 rounded-xl text-sm text-gray-700 outline-none focus:ring-2 focus:ring-blue-500/10 cursor-pointer h-[34px] w-40"
+                                />
+                                {selectedPeriod && (
+                                    <button 
+                                       onClick={() => setSelectedPeriod('')} 
+                                       className="text-[11px] font-bold text-gray-400 hover:text-gray-600"
+                                    >クリア</button>
+                                )}
+                            </div>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                             <MultiSelectFilter
@@ -590,8 +646,8 @@ export default function ReportsPage() {
                                     {stats.monthlyStats.map(m => (
                                         <th key={m.month} className="py-4 text-center px-4 relative group">
                                             <div className="text-sm font-black text-gray-800">
-                                                {m.month.split('-')[1]}月<br />
-                                                <span className="text-[10px] text-gray-400 font-normal">{m.month.split('-')[0]}</span>
+                                                {reportMode === 'month' ? m.month.split('-')[1] + '月' : '第' + m.month.split('-W')[1] + '週'}<br />
+                                                <span className="text-[10px] text-gray-400 font-normal">{reportMode === 'month' ? m.month.split('-')[0] : m.month.split('-W')[0]}</span>
                                             </div>
                                             <button
                                                 onClick={() => downloadMonthlyCSV(m.month, stats)}

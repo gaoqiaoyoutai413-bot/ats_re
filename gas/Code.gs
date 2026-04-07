@@ -1529,6 +1529,7 @@ function setKpiGoals(monthStr, goals) {
 // ====================================================
 // ====================================================
 function startOnboarding(applicantId, adminEmail, adminSlackId) {
+  var targetObj = {};
   try {
     const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
     const data = sheet.getDataRange().getValues();
@@ -1537,7 +1538,6 @@ function startOnboarding(applicantId, adminEmail, adminSlackId) {
     headers.forEach((h, i) => { colIndex[String(h).trim()] = i; });
 
     let targetRow = null;
-    let targetObj = {};
     for (let i = 1; i < data.length; i++) {
        if (String(data[i][colIndex['id'] ?? 0]).trim() === String(applicantId).trim()) {
            targetRow = i + 1;
@@ -1602,6 +1602,14 @@ function startOnboarding(applicantId, adminEmail, adminSlackId) {
     // (自動で「入社・研修中」などには変更しない)
     return { success: true, workspaceEmail: email, slackInvited, emailSent };
   } catch(error) {
+     logAction('オンボーディング失敗', {
+       applicantId: applicantId,
+       name: String((targetObj && targetObj['name']) || ''),
+       personalEmail: String((targetObj && targetObj['email']) || ''),
+       romanAlphabet: String((targetObj && targetObj['roman_alphabet']) || ''),
+       error: error.message || String(error),
+       status: 'ERROR'
+     });
      Logger.log('[CRITICAL ERROR] startOnboarding: ' + error.message);
      throw error;
   }
@@ -1633,6 +1641,7 @@ function sendLoginInfoToPersonalEmail(personalEmail, creds, adminEmail) {
     '入社おめでとうございます！\n' +
     '業務で使用する Google Workspace アカウントを発行しました。\n' +
     '以下の情報を使ってログインし、Slack への参加と社員登録を進めてください。\n\n' +
+    '※ 各種登録フォームの入力や Slack へのログイン・参加は、必ず今回発行した Google Workspace アカウント（' + creds.email + '）をご利用ください。\n\n' +
     '--------------------------------------------------\n' +
     '■ Google Workspace ログイン情報\n' +
     '--------------------------------------------------\n' +

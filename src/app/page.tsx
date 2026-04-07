@@ -140,6 +140,18 @@ function formatDateMMDD(iso: string | undefined) {
     return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function getISOWeekString(dateRaw: string | Date | undefined): string | null {
+    if (!dateRaw) return null;
+    const d = new Date(dateRaw);
+    if (isNaN(d.getTime())) return null;
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+    const week1 = new Date(d.getFullYear(), 0, 4);
+    const weekNum = 1 + Math.round(((d.getTime() - week1.getTime()) / 86400000 - 3 + (week1.getDay() + 6) % 7) / 7);
+    return `${d.getFullYear()}-W${String(weekNum).padStart(2, '0')}`;
+}
+
+
 const FINAL_INTERVIEWERS = [
     { label: '担当者A', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_A ?? '' },
     { label: '担当者B', email: process.env.NEXT_PUBLIC_FINAL_INTERVIEWER_B ?? '' },
@@ -1231,6 +1243,7 @@ export default function DashboardPage() {
     const [loading, setLoading] = useState(true);
     const [selected, setSelected] = useState<Applicant | null>(null);
     const [query, setQuery] = useState('');
+    const [selectedWeek, setSelectedWeek] = useState('');
     const [currentPhase, setCurrentPhase] = useState<PhaseType>('Phase A');
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -1401,7 +1414,7 @@ export default function DashboardPage() {
 
     const filtered = applicants.filter((a) => {
         const q = query.toLowerCase();
-        return (
+        const matchesQuery = (
             (a.name || '').toLowerCase().includes(q) ||
             (a.email || '').toLowerCase().includes(q) ||
             (a.status || '').toLowerCase().includes(q) ||
@@ -1412,6 +1425,16 @@ export default function DashboardPage() {
             (a.final_assignee_email || '').toLowerCase().includes(q) ||
             (a.final_interview_date || '').toLowerCase().includes(q)
         );
+
+        let matchesWeek = true;
+        if (selectedWeek) {
+            const createdW = getISOWeekString(a.created_at);
+            const int1W = getISOWeekString(a.interview_date);
+            const int2W = getISOWeekString(a.final_interview_date);
+            matchesWeek = (createdW === selectedWeek) || (int1W === selectedWeek) || (int2W === selectedWeek);
+        }
+
+        return matchesQuery && matchesWeek;
     });
 
     const kpi = {
@@ -1547,6 +1570,24 @@ export default function DashboardPage() {
                                     type="text" value={query} onChange={(e) => setQuery(e.target.value)}
                                     placeholder="応募者を検索..." className="bg-transparent text-sm text-gray-700 outline-none w-48 placeholder-gray-400 font-medium"
                                 />
+                            </div>
+                            {/* 週フィルター */}
+                            <div className="relative flex items-center">
+                                <input
+                                    type="week"
+                                    value={selectedWeek}
+                                    onChange={(e) => setSelectedWeek(e.target.value)}
+                                    className="bg-white border border-gray-200 pl-3 pr-8 py-2 rounded-xl text-sm text-gray-700 outline-none shadow-sm focus:ring-2 focus:ring-blue-500/10 transition-all cursor-pointer h-[38px] w-40"
+                                />
+                                {selectedWeek && (
+                                    <button 
+                                        onClick={() => setSelectedWeek('')} 
+                                        className="absolute right-2 p-1 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition-colors"
+                                        title="選択解除"
+                                    >
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                )}
                             </div>
                             {/* ビュー切り替え */}
                             <div className="flex bg-gray-200/50 p-1 rounded-xl">
