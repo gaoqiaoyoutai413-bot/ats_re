@@ -434,6 +434,7 @@ function createApplicant(applicant) {
         'phone': applicant.phone || '',
         'region': applicant.region || '',
         'recruiting_channel': applicant.recruiting_channel || '',
+        'referrer_name': applicant.referrer_name || '',
         'status': '1次面接調整中',
         'assignee_email': applicant.assignee_email || '',
         'interview_date': '',
@@ -459,21 +460,29 @@ function createApplicant(applicant) {
     }
   }
 
-  sheet.appendRow([
-    new Date(),
-    id,
-    applicant.name,
-    applicant.roman_alphabet || '',
-    applicant.email,
-    applicant.phone || '',
-    applicant.region || '',
-    applicant.recruiting_channel || '',
-    '1次面接調整中',
-    applicant.assignee_email || '',
-    '', // interview_date
-    '', // meet_url
-    ''  // event_id
-  ]);
+  const newRow = new Array(headers.length).fill('');
+  const rowData = {
+    created_at: new Date(),
+    id: id,
+    name: applicant.name,
+    roman_alphabet: applicant.roman_alphabet || '',
+    email: applicant.email,
+    phone: applicant.phone || '',
+    region: applicant.region || '',
+    recruiting_channel: applicant.recruiting_channel || '',
+    referrer_name: applicant.referrer_name || '',
+    status: '1次面接調整中',
+    assignee_email: applicant.assignee_email || '',
+    interview_date: '',
+    meet_url: '',
+    event_id: ''
+  };
+  Object.keys(rowData).forEach(function(key) {
+    if (colIndex[key] !== undefined) {
+      newRow[colIndex[key]] = rowData[key];
+    }
+  });
+  sheet.appendRow(newRow);
   return { id, status: 'success' };
 }
 
@@ -1270,7 +1279,7 @@ function cleanupProperties() {
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const requiredHeaders = [
-    'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel',
+    'created_at', 'id', 'name', 'roman_alphabet', 'email', 'phone', 'region', 'recruiting_channel', 'referrer_name',
     'status', 'assignee_email', 'interview_date', 'meet_url', 'event_id',
     'motivation', 'grit', 'client_aptitude', 'intelligence_ai', 'vexum_fit', 'attributes', 'notes',
     'final_assignee_email', 'final_interview_date', 'final_meet_url', 'final_event_id',

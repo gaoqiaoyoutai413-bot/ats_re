@@ -16,10 +16,20 @@ export default function ApplicationForm() {
         phone: '',
         region: '',
         recruiting_channel: '',
+        referrer_name: '',
     });
 
+    const isReferral = form.recruiting_channel === 'リファラル';
+
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-        setForm({ ...form, [e.target.name]: e.target.value });
+        const { name, value } = e.target;
+        setForm((prev) => {
+            const next = { ...prev, [name]: value };
+            if (name === 'recruiting_channel' && value !== 'リファラル') {
+                next.referrer_name = '';
+            }
+            return next;
+        });
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -42,6 +52,7 @@ export default function ApplicationForm() {
                         phone: form.phone,
                         region: form.region,
                         recruiting_channel: form.recruiting_channel,
+                        referrer_name: form.referrer_name,
                         assignee_email: '',
                     },
                 }),
@@ -74,7 +85,10 @@ export default function ApplicationForm() {
                         <p><span className="font-semibold">ローマ字:</span> {form.romanLastName} {form.romanFirstName}</p>
                         <p><span className="font-semibold">メール:</span> {form.email}</p>
                         <p><span className="font-semibold">地域:</span> {form.region}</p>
-                        <p><span className="font-semibold">媒体:</span> {form.recruiting_channel}</p>
+                        <p><span className="font-semibold">媒体:</span> {isReferral ? 'リファラル(紹介)' : form.recruiting_channel}</p>
+                        {isReferral && form.referrer_name && (
+                            <p><span className="font-semibold">紹介者:</span> {form.referrer_name}</p>
+                        )}
                     </div>
                     {/* 日程調整リンク */}
                     <a
@@ -275,7 +289,7 @@ export default function ApplicationForm() {
                                         <option>インフラ(スカウト)</option>
                                         <option>Wantedly</option>
                                         <option>Wantedly(スカウト)</option>
-                                        <option>リファラル</option>
+                                        <option value="リファラル">リファラル(紹介)</option>
                                         <option>キャリタスUC</option>
                                         <option>CheerCareer</option>
                                         <option>ユアターン</option>
@@ -286,6 +300,23 @@ export default function ApplicationForm() {
                                     <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 rotate-90 w-4 h-4 text-gray-400 pointer-events-none" />
                                 </div>
                             </div>
+
+                            {isReferral && (
+                                <div className="space-y-1.5">
+                                    <label className="flex items-center gap-1.5 text-xs font-bold text-gray-500">
+                                        <User className="w-3.5 h-3.5 text-blue-400" /> 紹介者のお名前 <span className="text-red-400">*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        name="referrer_name"
+                                        required={isReferral}
+                                        placeholder="例: 山田 太郎"
+                                        value={form.referrer_name}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 border border-gray-200 rounded-xl text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all placeholder-gray-300"
+                                    />
+                                </div>
+                            )}
 
                             {/* 送信ボタン */}
                             <button
