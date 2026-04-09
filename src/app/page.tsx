@@ -1282,6 +1282,9 @@ export default function DashboardPage() {
         if (newStatus === '最終面接調整中' && applicant.status !== '最終面接調整中') {
             shouldNotifyFinal = true;
         }
+        if (newStatus === '社員情報登録中' && applicant.status !== '社員情報登録中') {
+            shouldOnboard = true;
+        }
 
         // 楽観的更新（先にUIを変える）
         setApplicants(prev => prev.map(a => a.id === applicantId ? { ...a, status: newStatus, assigned_team: assignedTeam || a.assigned_team } : a));
@@ -1290,7 +1293,7 @@ export default function DashboardPage() {
             if (assignedTeam !== undefined) {
                 updateData.assigned_team = assignedTeam;
             }
-            await fetch('/api/gas', {
+            const updateRes = await fetch('/api/gas', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1299,6 +1302,10 @@ export default function DashboardPage() {
                     data: updateData,
                 }),
             });
+            const updateResult = await updateRes.json();
+            if (updateResult?.error) {
+                throw new Error(updateResult.error);
+            }
 
             if (shouldNotifyFinal) {
                 const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
