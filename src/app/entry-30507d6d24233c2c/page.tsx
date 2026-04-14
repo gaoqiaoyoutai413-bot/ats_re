@@ -3,8 +3,21 @@
 import React, { useState } from 'react';
 import { Send, CheckCircle2, User, Mail, Phone, MapPin, ChevronRight, Search } from 'lucide-react';
 
+const AREA_PREFECTURES: Record<string, string[]> = {
+    '北海道': ['北海道'],
+    '東北': ['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県'],
+    '関東': ['茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県'],
+    '中部': ['新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県'],
+    '近畿': ['三重県', '滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県'],
+    '中国': ['鳥取県', '島根県', '岡山県', '広島県', '山口県'],
+    '四国': ['徳島県', '香川県', '愛媛県', '高知県'],
+    '九州・沖縄': ['福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県'],
+    '海外': ['海外']
+};
+
 export default function ApplicationForm() {
     const [step, setStep] = useState<'form' | 'sending' | 'done' | 'error'>('form');
+    const [selectedArea, setSelectedArea] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
     const [applicantId, setApplicantId] = useState('');
     const [form, setForm] = useState({
@@ -247,26 +260,39 @@ export default function ApplicationForm() {
                                 <label className="flex items-center gap-1.5 text-xs font-bold text-gray-500">
                                     <MapPin className="w-3.5 h-3.5 text-blue-400" /> お住まいの地域 <span className="text-red-400">*</span>
                                 </label>
-                                <div className="relative">
-                                    <select
-                                        name="region"
-                                        required
-                                        value={form.region}
-                                        onChange={handleChange}
-                                        className="w-full px-4 py-3.5 border border-gray-200 rounded-xl text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all appearance-none bg-white"
-                                    >
-                                        <option value="">選択してください</option>
-                                        <option>北海道</option>
-                                        <option>東北（青森・岩手・宮城・秋田・山形・福島）</option>
-                                        <option>関東（東京・神奈川・埼玉・千葉・茨城・栃木・群馬）</option>
-                                        <option>中部（新潟・富山・石川・福井・山梨・長野・岐阜・静岡・愛知）</option>
-                                        <option>近畿（三重・滋賀・京都・大阪・兵庫・奈良・和歌山）</option>
-                                        <option>中国（鳥取・島根・岡山・広島・山口）</option>
-                                        <option>四国（徳島・香川・愛媛・高知）</option>
-                                        <option>九州・沖縄（福岡・佐賀・長崎・熊本・大分・宮崎・鹿児島・沖縄）</option>
-                                        <option>海外</option>
-                                    </select>
-                                    <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 rotate-90 w-4 h-4 text-gray-400 pointer-events-none" />
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <div className="relative">
+                                        <select
+                                            value={selectedArea}
+                                            onChange={(e) => {
+                                                setSelectedArea(e.target.value);
+                                                setForm((prev) => ({ ...prev, region: '' })); // エリアが変わったら県をリセット
+                                            }}
+                                            className="w-full px-4 py-3.5 border border-gray-200 rounded-xl text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all appearance-none bg-white"
+                                        >
+                                            <option value="">地方を選択</option>
+                                            {Object.keys(AREA_PREFECTURES).map((area) => (
+                                                <option key={area} value={area}>{area}</option>
+                                            ))}
+                                        </select>
+                                        <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 rotate-90 w-4 h-4 text-gray-400 pointer-events-none" />
+                                    </div>
+                                    <div className="relative">
+                                        <select
+                                            name="region"
+                                            required
+                                            disabled={!selectedArea}
+                                            value={form.region}
+                                            onChange={handleChange}
+                                            className="w-full px-4 py-3.5 border border-gray-200 rounded-xl text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all appearance-none bg-white disabled:bg-gray-50 disabled:text-gray-400"
+                                        >
+                                            <option value="">都道府県を選択</option>
+                                            {selectedArea && AREA_PREFECTURES[selectedArea]?.map((pref) => (
+                                                <option key={pref} value={pref}>{pref}</option>
+                                            ))}
+                                        </select>
+                                        <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 rotate-90 w-4 h-4 text-gray-400 pointer-events-none" />
+                                    </div>
                                 </div>
                             </div>
 
