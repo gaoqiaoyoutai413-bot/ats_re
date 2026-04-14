@@ -11,6 +11,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
     PieChart, Pie, Cell, Legend
 } from 'recharts';
+import JapanMap from '@/components/JapanMap';
 
 // ─── 型定義 ───────────────────────────────────────────────
 interface Applicant {
@@ -18,6 +19,7 @@ interface Applicant {
     name: string;
     status: string;
     recruiting_channel: string;
+    region?: string;
     assignee_email?: string;
     final_assignee_email?: string;
     interview_date?: string;
@@ -594,6 +596,11 @@ export default function ReportsPage() {
                                 </ResponsiveContainer>
                             </div>
                         </div>
+                    </div>
+
+                    {/* 47都道府県アタック！ */}
+                    <div className="mb-10">
+                        <JapanMap applicants={filteredApplicants} />
                     </div>
 
                     {/* 担当者別 面接実施数（過去1ヶ月） */}
