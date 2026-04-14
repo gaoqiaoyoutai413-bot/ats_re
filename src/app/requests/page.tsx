@@ -99,8 +99,11 @@ function getBaseUrl() {
   return "";
 }
 
+const EAST_PREFECTURES = ['北海道', '青森', '岩手', '宮城', '秋田', '山形', '福島', '茨城', '栃木', '群馬', '埼玉', '千葉', '東京', '神奈川'];
+
 function isEastRegion(region: string) {
-  return ["北海道", "東北", "関東"].some((area) => region.includes(area));
+  if (!region) return false;
+  return EAST_PREFECTURES.some(pref => region.includes(pref)) || ["東北", "関東"].some((area) => region.includes(area));
 }
 
 function buildFirstScheduleLink(applicant: Applicant) {
