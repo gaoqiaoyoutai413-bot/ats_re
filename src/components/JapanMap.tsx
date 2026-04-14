@@ -101,46 +101,95 @@ export default function JapanMap({ applicants }: JapanMapProps) {
                 <span className="text-[10px] font-bold text-gray-400">{maxCount}名</span>
             </div>
             
-            <div className="w-full max-w-[600px] mx-auto relative pt-4">
+            <div className="w-full h-[600px] sm:h-[700px] mx-auto relative pt-4 overflow-hidden rounded-2xl bg-blue-50/20">
+                {/* 本土マップ */}
                 <ComposableMap
                     projection="geoMercator"
                     projectionConfig={{
-                        center: [136.0, 38.0],
-                        scale: 1600
+                        center: [138.5, 38.0],
+                        scale: 2600
                     }}
                     width={800}
                     height={800}
-                    style={{ width: "100%", height: "auto" }}
+                    style={{ width: "100%", height: "100%", position: "absolute", top: 0, left: 0 }}
                     data-tip=""
                 >
                     <Geographies geography="/japan.topojson">
                         {({ geographies }) =>
-                            geographies.map(geo => {
-                                const prefName = geo.properties.nam_ja || geo.properties.name_ja || '';
-                                const d = prefectureData[prefName] || [];
-                                const fill = d.length > 0 ? colorScale(d.length) : "#F8FAFC"; // 0人はグレー/薄い色
-                                
-                                return (
-                                    <Geography
-                                        key={geo.rsmKey}
-                                        geography={geo}
-                                        onMouseEnter={() => handleMouseEnter(geo)}
-                                        onMouseLeave={handleMouseLeave}
-                                        fill={fill}
-                                        stroke="#CBD5E1"
-                                        strokeWidth={0.5}
-                                        style={{
-                                            default: { outline: "none" },
-                                            hover: { fill: "#3B82F6", outline: "none", cursor: "pointer", stroke: "#fff", strokeWidth: 1.5, transition: 'all 0.2s' },
-                                            pressed: { outline: "none" }
-                                        }}
-                                        data-tooltip-id="pref-tooltip"
-                                    />
-                                );
-                            })
+                            geographies
+                                .filter(geo => (geo.properties.nam_ja || geo.properties.name_ja) !== '沖縄県')
+                                .map(geo => {
+                                    const prefName = geo.properties.nam_ja || geo.properties.name_ja || '';
+                                    const d = prefectureData[prefName] || [];
+                                    const fill = d.length > 0 ? colorScale(d.length) : "#F8FAFC";
+                                    
+                                    return (
+                                        <Geography
+                                            key={geo.rsmKey}
+                                            geography={geo}
+                                            onMouseEnter={() => handleMouseEnter(geo)}
+                                            onMouseLeave={handleMouseLeave}
+                                            fill={fill}
+                                            stroke="#CBD5E1"
+                                            strokeWidth={0.5}
+                                            style={{
+                                                default: { outline: "none" },
+                                                hover: { fill: "#3B82F6", outline: "none", cursor: "pointer", stroke: "#fff", strokeWidth: 1.5, transition: 'all 0.2s' },
+                                                pressed: { outline: "none" }
+                                            }}
+                                            data-tooltip-id="pref-tooltip"
+                                        />
+                                    );
+                                })
                         }
                     </Geographies>
                 </ComposableMap>
+
+                {/* 沖縄マップ（左上配置） */}
+                <div className="absolute top-4 left-4 w-48 h-48 bg-white/80 backdrop-blur-sm border-2 border-gray-100 rounded-2xl shadow-sm z-10 overflow-hidden">
+                    <p className="absolute top-2 left-3 text-[10px] font-black text-gray-400 z-20">沖縄県</p>
+                    <ComposableMap
+                        projection="geoMercator"
+                        projectionConfig={{
+                            center: [127.8, 26.5],
+                            scale: 3000
+                        }}
+                        width={200}
+                        height={200}
+                        style={{ width: "100%", height: "100%" }}
+                        data-tip=""
+                    >
+                        <Geographies geography="/japan.topojson">
+                            {({ geographies }) =>
+                                geographies
+                                    .filter(geo => (geo.properties.nam_ja || geo.properties.name_ja) === '沖縄県')
+                                    .map(geo => {
+                                        const prefName = geo.properties.nam_ja || geo.properties.name_ja || '';
+                                        const d = prefectureData[prefName] || [];
+                                        const fill = d.length > 0 ? colorScale(d.length) : "#F8FAFC";
+                                        
+                                        return (
+                                            <Geography
+                                                key={geo.rsmKey}
+                                                geography={geo}
+                                                onMouseEnter={() => handleMouseEnter(geo)}
+                                                onMouseLeave={handleMouseLeave}
+                                                fill={fill}
+                                                stroke="#CBD5E1"
+                                                strokeWidth={0.5}
+                                                style={{
+                                                    default: { outline: "none" },
+                                                    hover: { fill: "#3B82F6", outline: "none", cursor: "pointer", stroke: "#fff", strokeWidth: 1.5, transition: 'all 0.2s' },
+                                                    pressed: { outline: "none" }
+                                                }}
+                                                data-tooltip-id="pref-tooltip"
+                                            />
+                                        );
+                                    })
+                            }
+                        </Geographies>
+                    </ComposableMap>
+                </div>
 
                 <Tooltip 
                     id="pref-tooltip" 
