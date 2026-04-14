@@ -61,8 +61,7 @@ export default function DirectHireModal({ isOpen, onClose, onSuccess }: DirectHi
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        
-        if (!confirm('ダイレクト入社処理を実行しますか？\n（候補者が作成され、即座にWorkspace発行、Slack招待、オンボーディングメール送信が自動実行されます）')) {
+        if (!confirm('ダイレクト入社として候補者を登録しますか？\n（登録後、ダッシュボードから「社員情報登録中」へ変更することでオンボーディングが実行されます）')) {
             return;
         }
 
@@ -97,7 +96,7 @@ export default function DirectHireModal({ isOpen, onClose, onSuccess }: DirectHi
 
             setStep(2); // ステータスアップデート
 
-            // 2. ステータスを「社員情報登録中」にし、配属チームを記録
+            // 2. ステータスを「最終合格」にし、配属チームを記録
             const updateRes = await fetch('/api/gas', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -105,33 +104,15 @@ export default function DirectHireModal({ isOpen, onClose, onSuccess }: DirectHi
                     action: 'update_applicant',
                     applicant_id: applicantId,
                     data: {
-                        status: '社員情報登録中',
+                        status: '最終合格',
                         assigned_team: form.team || '未定'
                     }
                 }),
             });
             const updateData = await updateRes.json();
             if (updateData?.error) throw new Error(updateData.error);
-            
-            setStep(3); // オンボーディング自動実行
 
-            // 3. オンボーディング処理呼び出し (Slack, Email, Workspace)
-            const obsRes = await fetch('/api/gas', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    action: 'start_onboarding',
-                    applicant_id: applicantId,
-                    admin_email: process.env.NEXT_PUBLIC_ADMIN_EMAIL,
-                    admin_slack_id: process.env.NEXT_PUBLIC_ADMIN_SLACK_ID
-                }),
-            });
-            const obResult = await obsRes.json();
-            if (obResult.error) {
-                throw new Error('オンボーディング処理に失敗しました: \n' + obResult.error);
-            }
-
-            alert('ダイレクト入社の全処理が完了しました！\n招待メールが送信されました。');
+            alert('ダイレクト入社の登録が完了しました！\nダッシュボードに「最終合格」として追加されました。\n\n※続けてアカウント発行等を行う場合は、ステータスを「社員情報登録中」に変更してください。');
             onSuccess();
             onClose();
 
@@ -155,7 +136,7 @@ export default function DirectHireModal({ isOpen, onClose, onSuccess }: DirectHi
                         <h2 className="text-xl font-black flex items-center gap-2">
                             <Send className="w-5 h-5" /> ダイレクト入社登録
                         </h2>
-                        <p className="text-emerald-100 text-xs mt-1 font-medium">面接をスキップし、即時Workspace発行・オンボーディングを実施</p>
+                        <p className="text-emerald-100 text-xs mt-1 font-medium">面接をスキップして「最終合格」として登録します（オンボは後から実行）</p>
                     </div>
                     <button onClick={onClose} disabled={saving} className="p-2 bg-white/10 hover:bg-white/20 rounded-xl transition-colors disabled:opacity-50">
                         <X className="w-5 h-5" />
@@ -170,8 +151,7 @@ export default function DirectHireModal({ isOpen, onClose, onSuccess }: DirectHi
                             <p className="font-bold text-gray-700">自動処理を実行中...</p>
                             <p className="text-xs text-gray-500 mt-2">
                                 {step === 1 && "候補者データを作成中"}
-                                {step === 2 && "ステータスを変更中"}
-                                {step === 3 && "アカウント発行・招待処理中 (少し時間がかかります)"}
+                                {step === 2 && "ステータスを最終合格に変更中"}
                             </p>
                         </div>
                     )}
@@ -245,7 +225,7 @@ export default function DirectHireModal({ isOpen, onClose, onSuccess }: DirectHi
                         キャンセル
                     </button>
                     <button type="submit" form="direct-hire-form" disabled={saving} className="px-6 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-lg shadow-emerald-200 flex items-center gap-2">
-                        <Save className="w-4 h-4" /> 登録・オンボ実行
+                        <Save className="w-4 h-4" /> 最終合格として登録
                     </button>
                 </div>
             </div>
