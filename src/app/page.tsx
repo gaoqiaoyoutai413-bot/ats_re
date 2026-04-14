@@ -1711,6 +1711,12 @@ export default function DashboardPage() {
                         </div>
                     </div>
                 )}
+                {/* ダイレクト入社モーダル */}
+                <DirectHireModal
+                    isOpen={showDirectHireModal}
+                    onClose={() => setShowDirectHireModal(false)}
+                    onSuccess={fetchData}
+                />
             </div>
         </div>
     );
