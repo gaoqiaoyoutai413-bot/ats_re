@@ -7,6 +7,7 @@ import {
     Users, CheckCircle, TrendingUp, Timer, User, ArrowRight, Target, Menu, Edit, Edit3, BarChart3,
     Sparkles, Upload, Loader, HelpCircle, FileText
 } from 'lucide-react';
+import DirectHireModal from '@/components/DirectHireModal';
 
 // ─── 型定義 ───────────────────────────────────────────────
 interface Applicant {
@@ -1249,6 +1250,7 @@ export default function DashboardPage() {
     const [selectedWeek, setSelectedWeek] = useState('');
     const [currentPhase, setCurrentPhase] = useState<PhaseType>('Phase A');
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [showDirectHireModal, setShowDirectHireModal] = useState(false);
 
     // チーム配属モーダル用
     const [teamModalOpen, setTeamModalOpen] = useState(false);
@@ -1523,6 +1525,12 @@ export default function DashboardPage() {
                         <div className="flex gap-3 w-full md:w-auto">
                             <button className="flex-1 md:flex-none justify-center items-center gap-2 bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors shadow-sm hidden sm:flex">
                                 <Filter className="w-4 h-4" /> フィルター
+                            </button>
+                            <button
+                                onClick={() => setShowDirectHireModal(true)}
+                                className="flex-1 md:flex-none justify-center flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:shadow-lg transition-all"
+                            >
+                                <Plus className="w-4 h-4" /> ダイレクト入社
                             </button>
                             <a href="/entry-30507d6d24233c2c" className="flex-1 md:flex-none justify-center flex items-center gap-2 bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
                                 <Plus className="w-4 h-4" /> 新規応募者登録
