@@ -3789,7 +3789,8 @@ function buildFinalScheduleLinksForApplicant_(applicantId) {
   if (!interviewers.length) return [];
 
   var region = String(applicant.region || '');
-  var isEast = ['北海道', '東北', '関東'].some(function(area) { return region.indexOf(area) !== -1; });
+  var eastPrefectures = ['北海道', '青森', '岩手', '宮城', '秋田', '山形', '福島', '茨城', '栃木', '群馬', '埼玉', '千葉', '東京', '神奈川'];
+  var isEast = eastPrefectures.some(function(pref) { return region.indexOf(pref) !== -1; }) || ['東北', '関東'].some(function(area) { return region.indexOf(area) !== -1; });
   var targetInterviewers = interviewers.filter(function(p) {
     if (isEast) return p.label === '担当者A' || p.label === '担当者B';
     return p.label !== '担当者A' && p.label !== '担当者B';
