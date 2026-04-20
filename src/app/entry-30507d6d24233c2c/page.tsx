@@ -147,7 +147,7 @@ export default function ApplicationForm() {
                 <header className="pt-16 pb-12 px-6 text-center text-white">
                     <div className="flex justify-center mb-10">
                         <div className="bg-white p-5 rounded-[2rem] shadow-2xl shadow-blue-900/40">
-                            <img src="/logo.png" alt="VEXUM Logo" className="h-16 w-auto" />
+                            <img src="/brand-mark.svg" alt="App logo" className="h-16 w-auto" />
                         </div>
                     </div>
                     <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-full text-sm font-medium mb-6 border border-white/20">
@@ -158,7 +158,7 @@ export default function ApplicationForm() {
                     </h1>
                     <p className="text-blue-100 text-sm md:text-base max-w-md mx-auto leading-relaxed font-medium">
                         「すべての人に、挑戦の自由を。」<br />
-                        VEXUMで、新しい未来を一緒に創りませんか？
+                        この採用プロダクトで、新しいキャリアの一歩を踏み出しませんか？
                     </p>
                 </header>
 

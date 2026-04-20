@@ -23,6 +23,28 @@ out/
 !package.json
 !package-lock.json
 !tsconfig.json
+!.vscode/settings.json
+*.pem
+*.key
+*.p12
+*.p8
+*.crt
+*.cer
+*.mobileprovision
+
+# ===========================
+# Local data / exports
+# ===========================
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.sqlite
+*.db
+*.bak
+*.zip
+*.tar
+*.gz
 
 # ===========================
 # OS files
@@ -58,3 +80,10 @@ build/
 # Vercel
 # ===========================
 .vercel
+
+# ===========================
+# Logs / caches
+# ===========================
+*.log
+.eslintcache
+coverage/

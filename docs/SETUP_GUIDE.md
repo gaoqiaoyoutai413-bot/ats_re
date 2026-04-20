@@ -1,6 +1,6 @@
-# ATS セットアップガイド (ドメイン全体の委任)
+# ATS セットアップガイド
 
-このシステムは Google Workspace のドメイン全体の委任を行い、サービスアカウントが指定したユーザーになりすまして Google カレンダーを操作します。
+このシステムは Google Calendar / Google Sheets / Slack / Gemini API などの外部連携を前提に動作します。公開リポジトリには実運用の設定値は含めず、以下は再構築用の一般化した手順としてまとめています。
 
 ## 1. Google Cloud コンソールの設定
 
@@ -94,14 +94,14 @@
 ## 7. スプレッドシートの追加シート
 
 ### Teams シート
-配属チームとリーダーのSlack IDを管理するシートです。手動で作成してください。
+配属チームとリーダーの Slack ID を管理するシートです。手動で作成してください。
 
 | team_name | leader_slack_id |
 |:---|:---|
-| チーム尾山 | U01XXXXXX |
-| チーム庄田 | U02XXXXXX |
-| チーム岡田 | U03XXXXXX |
-| チーム林 | U04XXXXXX |
-| チーム川瀬 | U05XXXXXX |
+| Team Alpha | U01XXXXXX |
+| Team Bravo | U02XXXXXX |
+| Team Charlie | U03XXXXXX |
+| Team Delta | U04XXXXXX |
+| Team Echo | U05XXXXXX |
 
 > チームの追加・変更・リーダーIDの更新はスプレッドシート上で行うだけでOKです（コード変更不要）。

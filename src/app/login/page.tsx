@@ -42,7 +42,7 @@ function LoginForm() {
                 {/* Logo */}
                 <div className="text-center mb-8">
                     <div className="inline-flex items-center justify-center bg-white/10 backdrop-blur-sm p-4 rounded-2xl mb-4">
-                        <img src="/logo.png" alt="VEXUM" className="h-8 w-auto" />
+                        <img src="/brand-mark.svg" alt="App logo" className="h-8 w-auto" />
                     </div>
                     <h1 className="text-2xl font-black text-white tracking-tight">ATS 管理システム</h1>
                     <p className="text-blue-300/60 text-sm mt-1 font-medium">認証が必要です</p>
@@ -94,7 +94,7 @@ function LoginForm() {
                 </form>
 
                 <p className="text-center text-white/20 text-xs mt-6">
-                    © VEXUM Inc. All rights reserved.
+                    © Portfolio ATS
                 </p>
             </div>
         </div>

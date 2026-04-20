@@ -49,7 +49,7 @@ export default function ChatbotPage() {
       <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
         <div className="flex items-center gap-2">
           <div className="bg-gray-900 p-1.5 rounded-lg">
-            <img src="/logo.png" alt="VEXUM Logo" className="h-4 w-auto grayscale invert" />
+            <img src="/brand-mark.svg" alt="App logo" className="h-4 w-auto grayscale invert" />
           </div>
           <span className="font-black text-lg tracking-tighter uppercase text-gray-900">ATS</span>
         </div>
@@ -63,7 +63,7 @@ export default function ChatbotPage() {
         <div className="flex items-center justify-between mb-10 px-2 lg:justify-start">
           <div className="flex items-center gap-3">
             <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
-              <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+              <img src="/brand-mark.svg" alt="App logo" className="h-6 w-auto" />
             </div>
             <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
           </div>

@@ -11,7 +11,10 @@ const STAFF_SHEET_NAME = 'Staff';
 const KPI_SHEET_NAME = 'KPI';
 const TEAMS_SHEET_NAME = 'Teams';
 const MEMBERS_SHEET_NAME = 'Members';
-const DEFAULT_TEAM_NAMES = ['チーム後藤', 'チーム尾山', 'チーム林', 'チーム岡田', 'チーム東京'];
+
+// ─── 設定の取得 ─────────────────
+const APP_NAME = getProperty('APP_NAME') || 'ATS';
+const DEFAULT_TEAM_NAMES = (getProperty('DEFAULT_TEAM_NAMES') || 'チームA,チームB,チームC,チームD,チームE').split(',').map(s => s.trim());
 
 // ─── ステータス・フェーズ定義（GAS側でも共通化） ─────────────────
 const STATUS_GROUPS = {
@@ -134,54 +137,8 @@ function jsonResponse(data) {
  * GASエディタから直接実行して動作確認できるテスト関数
  * 実行後、ログ（Ctrl+Enter）で結果を確認してください
  */
-function testCalendarAccess() {
-  const testEmail = 'k.shoda@vexum-ai.com'; // ← テストする面接官のメール
-  Logger.log('=== Calendar アクセステスト開始 ===');
-  Logger.log('対象: ' + testEmail);
-
-  try {
-    // 1. アクセストークン取得テスト
-    Logger.log('[1] アクセストークン取得中...');
-    const token = getAccessToken(testEmail);
-    Logger.log('[1] ✅ トークン取得成功: ' + token.substring(0, 20) + '...');
-
-    // 2. FreeBusy テスト
-    Logger.log('[2] FreeBusy クエリ実行中...');
-    const now = new Date();
-    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const busyResult = getFreeBusySlots([testEmail], now.toISOString(), tomorrow.toISOString());
-    Logger.log('[2] ✅ FreeBusy 成功。面接官数: ' + busyResult.interviewers.length);
-    busyResult.interviewers.forEach(function(email) {
-      Logger.log('  - ' + email + ': 埋まり=' + (busyResult.busySlots[email] || []).length + '件');
-    });
-
-    // 3. テストイベント作成
-    Logger.log('[3] テストイベント作成中...');
-    const startTime = new Date(now.getTime() + 2 * 60 * 60 * 1000); // 2時間後
-    startTime.setMinutes(0, 0, 0);
-    const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
-
-    const result = bookEvent(
-      'TEST-000',
-      testEmail,
-      startTime.toISOString(),
-      endTime.toISOString(),
-      { name: 'テスト応募者', email: 'test@example.com' }
-    );
-    Logger.log('[3] ✅ イベント作成成功!');
-    Logger.log('    MeetURL: ' + result.meet_url);
-    Logger.log('    EventID: ' + result.event_id);
-
-    Logger.log('=== テスト完了 ✅ ===');
-    return result;
-
-  } catch (error) {
-    Logger.log('=== テスト失敗 ❌ ===');
-    Logger.log('エラー: ' + error.toString());
-    Logger.log('スタック: ' + error.stack);
-    throw error;
-  }
-}
+// testCalendarAccess 関数は機密情報を含む可能性があるため削除されました。
+// 動作確認には ScriptProperties を設定した上で別途テスト用関数を作成してください。
 
 /**
  * ⚠️ Admin SDK の承認（権限許可）を強制的に引き起こすための関数
@@ -191,11 +148,44 @@ function testAdminAuth() {
   Logger.log('Workspace の権限確認を開始します...');
   try {
     // 権限を引き出すためのダミー呼び出し
-    AdminDirectory.Users.get('dummy@example.com');
+    getAdminDirectoryUsers_().get('dummy@example.com');
   } catch (e) {
     Logger.log('権限チェック完了（このエラーは正常です）: ' + e.message);
   }
   Logger.log('承認が完了していれば成功です！');
+}
+
+function debugAdminDirectoryService() {
+  try {
+    var info = {
+      adminDirectoryType: typeof AdminDirectory,
+      hasAdminDirectory: typeof AdminDirectory !== 'undefined' && !!AdminDirectory,
+      hasUsersObject: typeof AdminDirectory !== 'undefined' && !!AdminDirectory && !!AdminDirectory.Users,
+      adminDirectoryKeys: [],
+      usersKeys: []
+    };
+
+    if (info.hasAdminDirectory) {
+      info.adminDirectoryKeys = Object.keys(AdminDirectory);
+    }
+
+    if (info.hasUsersObject) {
+      info.usersKeys = Object.keys(AdminDirectory.Users);
+    }
+
+    Logger.log('[debugAdminDirectoryService] ' + JSON.stringify(info));
+    return info;
+  } catch (e) {
+    Logger.log('[debugAdminDirectoryService][ERROR] ' + e.message);
+    throw e;
+  }
+}
+
+function testStartOnboarding() {
+  var applicantId = 'APP-1775910327467';
+  var adminEmail = getProperty('ADMIN_EMAIL') || 'admin@example.com';
+  Logger.log('[TEST] testStartOnboarding applicantId=' + applicantId + ' adminEmail=' + adminEmail);
+  return startOnboarding(applicantId, adminEmail, null);
 }
 
 /**
@@ -1147,6 +1137,14 @@ function bookEvent(applicantId, assigneeEmail, startTime, endTime, applicantInfo
 // ─────────────────────────────────────────────────────────────
 
 function getAccessToken(userEmail) {
+  return getServiceAccountAccessToken_(userEmail, [
+    'https://www.googleapis.com/auth/calendar',
+    'https://www.googleapis.com/auth/calendar.events',
+    'https://www.googleapis.com/auth/calendar.freebusy'
+  ]);
+}
+
+function getServiceAccountAccessToken_(userEmail, scopesInput) {
   const props = PropertiesService.getScriptProperties();
   const saEmail = props.getProperty('SERVICE_ACCOUNT_EMAIL');
   const rawKey = props.getProperty('SERVICE_ACCOUNT_PRIVATE_KEY');
@@ -1180,11 +1178,8 @@ function getAccessToken(userEmail) {
 
   Logger.log('[getAccessToken] key 再構築完了 length=' + saKey.length + ' user=' + userEmail);
 
-  const scopes = [
-    'https://www.googleapis.com/auth/calendar',
-    'https://www.googleapis.com/auth/calendar.events',
-    'https://www.googleapis.com/auth/calendar.freebusy'
-  ].join(' ');
+  const scopes = Array.isArray(scopesInput) ? scopesInput.join(' ') : String(scopesInput || '');
+  if (!scopes) throw new Error('OAuth scope が指定されていません');
 
   const now = Math.floor(Date.now() / 1000);
   const header = Utilities.base64EncodeWebSafe(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
@@ -1303,7 +1298,7 @@ function setup() {
   if (!staffSheet) {
     staffSheet = ss.insertSheet(STAFF_SHEET_NAME);
     staffSheet.appendRow(['staff_name', 'staff_email']);
-    staffSheet.appendRow(['担当者', 'k.shoda@vexum-ai.com']);
+    staffSheet.appendRow(['担当者A', 'admin@example.com']);
     Logger.log('✅ Staff シートを作成しました');
   }
 
@@ -1540,6 +1535,7 @@ function setKpiGoals(monthStr, goals) {
 function startOnboarding(applicantId, adminEmail, adminSlackId) {
   var targetObj = {};
   try {
+    Logger.log('[INFO] startOnboarding applicantId=' + applicantId + ' adminEmail=' + (adminEmail || '(none)'));
     const sheet = getSpreadsheet().getSheetByName(APPLICANTS_SHEET_NAME);
     const data = sheet.getDataRange().getValues();
     const headers = data[0];
@@ -1578,18 +1574,14 @@ function startOnboarding(applicantId, adminEmail, adminSlackId) {
 
     Logger.log('[INFO] オンボーディング開始: ' + firstNameRomaji + ' ' + lastNameRomaji);
 
-    var email = generateEmailAddress(firstNameRomaji, lastNameRomaji);
+    var email = generateEmailAddress(firstNameRomaji, lastNameRomaji, adminEmail);
     var password = generatePassword();
     
     // AdminDirectory is an Advanced Service. We need to check if AdminDirectory is enabled in appsscript.json.
     // Assuming the user has it enabled, or they will be prompted.
     var userCreated = createWorkspaceAccount(
-      email, firstNameRomaji, lastNameRomaji, firstNameJa, lastNameJa, password
+      email, firstNameRomaji, lastNameRomaji, firstNameJa, lastNameJa, password, adminEmail
     );
-
-    if (!userCreated) {
-      throw new Error('Workspace アカウント作成に失敗しました。詳細なエラーはGAS実行ログを確認してください。');
-    }
 
     var slackInvited = inviteToSlack(email);
 
@@ -1716,7 +1708,7 @@ function sendRejectionEmail(applicantId) {
     }
 
     var lastNameJa = fullNameJa.split(/[\s　]+/)[0] || fullNameJa;
-    var subject = '【VEXUM】選考結果のご連絡';
+    var subject = '【ATS】選考結果のご連絡';
     
     var body = lastNameJa + '様\n\n' +
       '先日は貴重なお時間をいただき、誠にありがとうございました。\n\n' +
@@ -1725,7 +1717,7 @@ function sendRejectionEmail(applicantId) {
       'せっかくのご期待にお応えできず、深くお詫び申し上げます。\n\n' +
       '末筆ながら、' + lastNameJa + '様の今後のより一層のご活躍を心よりお祈り申し上げます。\n\n' +
       '--------------------------------------------------\n' +
-      '株式会社VEXUM\n' +
+      '採用チーム\n' +
       '採用担当\n' +
       '--------------------------------------------------';
 
@@ -2048,7 +2040,7 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
     {
       type: 'section',
       fields: [
-        { type: 'mrkdwn', text: '*VEXUM適正*\n' + starRating(applicant.vexum_fit_score) }
+        { type: 'mrkdwn', text: '*カルチャーフィット*\n' + starRating(applicant.vexum_fit_score) }
       ]
     },
     { type: 'divider' },
@@ -2074,7 +2066,7 @@ function notifyFinalInterview(applicantId, finalLinks, channelId) {
     },
     {
       type: 'section',
-      text: { type: 'mrkdwn', text: '*【VEXUM適正】*\n' + truncate(applicant.vexum_fit, 2900) }
+      text: { type: 'mrkdwn', text: '*【カルチャーフィット】*\n' + truncate(applicant.vexum_fit, 2900) }
     }
   ];
 
@@ -2665,7 +2657,7 @@ function cronRequestBusinessCards() {
   var headers = data[0];
   var idCol = headers.indexOf('id');
   var nameCol = headers.indexOf('name');
-  var emailCol = headers.indexOf('email');
+  var romanAlphabetCol = headers.indexOf('roman_alphabet');
   var teamCol = headers.indexOf('assigned_team');
   var assignedAtCol = headers.indexOf('team_assigned_at');
   
@@ -2698,8 +2690,7 @@ function cronRequestBusinessCards() {
 
     var team = String(data[i][teamCol] || '').trim() || '配属先未定';
     var name = String(data[i][nameCol] || '').trim() || '名前なし';
-    var email = String(data[i][emailCol] || '').trim() || 'メールなし';
-
+    var romanAlphabet = romanAlphabetCol > -1 ? String(data[i][romanAlphabetCol] || '').trim() : '';
     if (!targetMembersByTeam[team]) {
       targetMembersByTeam[team] = [];
     }
@@ -2707,7 +2698,7 @@ function cronRequestBusinessCards() {
       row: i + 1,
       id: id,
       name: name,
-      email: email,
+      romanAlphabet: romanAlphabet,
       team: team
     });
     matchCount++;
@@ -2734,7 +2725,11 @@ function cronRequestBusinessCards() {
     if (!targetMembersByTeam.hasOwnProperty(teamName)) continue;
     
     var membersList = targetMembersByTeam[teamName].map(function(m) {
-      return "• *" + m.name + "* (" + m.email + ")";
+      var lines = [
+        "• *氏名* " + m.name,
+        "  *ローマ字* " + (m.romanAlphabet || '未登録')
+      ];
+      return lines.join("\\n");
     }).join("\\n");
 
     blocks.push({ type: "divider" });
@@ -2804,11 +2799,11 @@ function sendApplicantInterviewReminderEmail_(applicant, isFinal) {
   var interviewLabel = isFinal ? '最終面接' : '1次面接';
   var fullNameJa = String(applicant.name || '').trim();
   var lastNameJa = fullNameJa.split(/[\s　]+/)[0] || fullNameJa || '応募者';
-  var subject = '【VEXUM】明日の' + interviewLabel + 'のご案内';
+  var subject = '【ATS】明日の' + interviewLabel + 'のご案内';
 
   var html = [
     '<p>' + lastNameJa + ' 様</p>',
-    '<p>お世話になっております。株式会社VEXUM 採用担当です。</p>',
+    '<p>お世話になっております。採用チームです。</p>',
     '<p>明日は <strong>' + interviewLabel + '</strong> を予定しておりますので、前日リマインドのご連絡です。</p>',
     '<table style="border-collapse:collapse;margin:16px 0;">',
     '  <tr><td style="padding:6px 12px;background:#f3f4f6;font-weight:bold;">日時</td><td style="padding:6px 12px;">' + dateStr + '</td></tr>',
@@ -2817,7 +2812,7 @@ function sendApplicantInterviewReminderEmail_(applicant, isFinal) {
     '</table>',
     '<p>お時間になりましたら、上記リンクよりご参加ください。</p>',
     '<p>どうぞよろしくお願いいたします。</p>',
-    '<p>--------------------------------------------------<br/>株式会社VEXUM<br/>採用担当<br/>--------------------------------------------------</p>'
+    '<p>--------------------------------------------------<br/>採用チーム<br/>ATS System<br/>--------------------------------------------------</p>'
   ].join('\n');
 
   MailApp.sendEmail({
@@ -3696,8 +3691,8 @@ function analyzeFirstInterviewTranscriptWithGemini_(transcript) {
     '  "client_aptitude_score": "1〜5の整数。クライアントワーク適性のスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い",',
     '  "intelligence_ai": "地頭の良さとAIへの感度・関心についての詳細な評価。論理的思考力、構造的な説明力、AIツールの活用経験や学習意欲などを、面接中の具体的な発言を引用しながら3〜5文以上で記述。",',
     '  "intelligence_ai_score": "1〜5の整数。地頭とAIへの感度のスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い",',
-    '  "vexum_fit": "VEXUM（AI活用コンサルティング会社）へのカルチャーフィットについての詳細な評価。スタートアップ志向、成長意欲、チームワーク、VEXUMの事業への共感度などを、面接中の具体的な発言を引用しながら3〜5文以上で記述。",',
-    '  "vexum_fit_score": "1〜5の整数。VEXUMカルチャーフィットのスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い"',
+    '  "vexum_fit": "この組織・ポジションへのカルチャーフィットについての詳細な評価。スタートアップ志向、成長意欲、チームワーク、事業への共感度などを、面接中の具体的な発言を引用しながら3〜5文以上で記述。",',
+    '  "vexum_fit_score": "1〜5の整数。カルチャーフィットのスコア。5=非常に高い、4=高い、3=普通、2=やや低い、1=低い"',
     '}',
     '',
     '面接の文字起こし：',
@@ -4005,7 +4000,7 @@ function processEvaluationSubmission(payload) {
   return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.JSON);
 }
 
-function generateEmailAddress(firstNameRomaji, lastNameRomaji) {
+function generateEmailAddress(firstNameRomaji, lastNameRomaji, adminEmail) {
   var domain = getProperty('GOOGLE_DOMAIN');
   if(!domain) throw new Error("GOOGLE_DOMAIN is not set in Script Properties");
   var firstInitial = normalizeRomaji(firstNameRomaji).charAt(0);
@@ -4015,64 +4010,138 @@ function generateEmailAddress(firstNameRomaji, lastNameRomaji) {
   var baseUsername = firstInitial + '.' + lastName;
   var email = baseUsername + '@' + domain;
 
-  if (!isEmailTaken(email)) return email;
+  if (!isEmailTaken(email, adminEmail)) return email;
 
   // 被った場合はイニシャルではなくフルネーム（ドット接続）で作成
   var fullNameUsername = firstNameFunc + '.' + lastName;
   var fullNameEmail = fullNameUsername + '@' + domain;
 
-  if (!isEmailTaken(fullNameEmail)) return fullNameEmail;
+  if (!isEmailTaken(fullNameEmail, adminEmail)) return fullNameEmail;
 
   // それでも被る場合はエラー（通常はあり得ない想定）
   throw new Error('メールアドレス生成失敗（フルネームでも重複）: ' + fullNameUsername);
 }
 
-function isEmailTaken(email) {
+function isEmailTaken(email, adminEmail) {
   try {
-    AdminDirectory.Users.get(email);
-    return true; 
+    var response = callAdminDirectoryApi_('get', '/users/' + encodeURIComponent(email), null, adminEmail, true);
+    return response.status === 200;
   } catch (e) {
     var msg = (e.message || '').toLowerCase();
     // 英語と日本語のエラー両方に対応
     if (msg.indexOf('not found') !== -1 || msg.indexOf('見つかりません') !== -1 || msg.indexOf('does not exist') !== -1) {
       return false;
     }
-    // AdminDirectoryが無効な場合のフォールバック
-    if (e.name === 'ReferenceError') return false; 
-    
-    // その他のエラー（権限不足など）は「重複」として扱わず、そのままエラーとして表示させる
+    // その他のエラー（権限不足・Advanced Service未設定など）はそのまま表示させる
     throw new Error('Workspace APIエラー: ' + e.message);
   }
 }
 
-function createWorkspaceAccount(email, firstName, lastName, firstNameJa, lastNameJa, password) {
+function createWorkspaceAccount(email, firstName, lastName, firstNameJa, lastNameJa, password, adminEmail) {
+  var orgUnitPath = getProperty('ORG_UNIT_PATH') || '/';
+  var finalGivenName = firstNameJa || firstName;
+  var finalFamilyName = lastNameJa || lastName;
+
+  var userResource = {
+    primaryEmail: email,
+    name: {
+      givenName: finalGivenName,
+      familyName: finalFamilyName
+    },
+    password: password,
+    changePasswordAtNextLogin: true,
+    orgUnitPath: orgUnitPath
+  };
+
   try {
-    var orgUnitPath = getProperty('ORG_UNIT_PATH') || '/';
-    var finalGivenName = firstNameJa || firstName;
-    var finalFamilyName = lastNameJa || lastName;
-
-    var userResource = {
-      primaryEmail: email,
-      name: {
-        givenName: finalGivenName,
-        familyName: finalFamilyName
-      },
-      password: password,
-      changePasswordAtNextLogin: true,
-      orgUnitPath: orgUnitPath
-    };
-
-    if (typeof AdminDirectory !== 'undefined') {
-        var createdUser = AdminDirectory.Users.insert(userResource);
-        return createdUser;
-    } else {
-        Logger.log('AdminDirectory is undefined (Please enable Admin SDK API in Advanced Services)');
-        throw new Error('AdminDirectory is not enabled');
-    }
+    Logger.log('[INFO] createWorkspaceAccount request=' + JSON.stringify({
+      primaryEmail: userResource.primaryEmail,
+      givenName: userResource.name.givenName,
+      familyName: userResource.name.familyName,
+      orgUnitPath: userResource.orgUnitPath
+    }));
+    var createdUser = callAdminDirectoryApi_('post', '/users', userResource, adminEmail, false).body;
+    Logger.log('[INFO] createWorkspaceAccount success primaryEmail=' + createdUser.primaryEmail);
+    return createdUser;
   } catch (error) {
     Logger.log('[ERROR] createWorkspaceAccount: ' + error.message);
-    return null;
+    throw new Error('Workspace アカウント作成失敗: ' + error.message);
   }
+}
+
+function callAdminDirectoryApi_(method, path, payload, adminEmail, muteHttpExceptions) {
+  var actingAdminEmail = getWorkspaceAdminEmail_(adminEmail);
+  Logger.log('[INFO] callAdminDirectoryApi method=' + method + ' path=' + path + ' actingAdminEmail=' + actingAdminEmail);
+  var token = getAdminAccessToken_(actingAdminEmail);
+  var options = {
+    method: method,
+    headers: {
+      Authorization: 'Bearer ' + token
+    },
+    muteHttpExceptions: true
+  };
+
+  if (payload) {
+    options.contentType = 'application/json; charset=utf-8';
+    options.payload = JSON.stringify(payload);
+  }
+
+  var response = UrlFetchApp.fetch('https://admin.googleapis.com/admin/directory/v1' + path, options);
+  var status = response.getResponseCode();
+  var text = response.getContentText();
+  var body = {};
+
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch (e) {
+    body = { raw: text };
+  }
+
+  if (status >= 400) {
+    if (muteHttpExceptions && status === 404) {
+      return { status: status, body: body };
+    }
+
+    var apiMessage = body && body.error && body.error.message ? body.error.message : text;
+    var detail = {
+      status: status,
+      actingAdminEmail: actingAdminEmail,
+      serviceAccountEmail: PropertiesService.getScriptProperties().getProperty('SERVICE_ACCOUNT_EMAIL') || '',
+      response: body
+    };
+    Logger.log('[ERROR] callAdminDirectoryApi detail=' + JSON.stringify(detail));
+    throw new Error('Workspace APIエラー: ' + apiMessage + ' / detail=' + JSON.stringify(detail));
+  }
+
+  return { status: status, body: body };
+}
+
+function getAdminAccessToken_(adminEmail) {
+  Logger.log('[INFO] getAdminAccessToken adminEmail=' + adminEmail + ' scopes=admin.directory.user');
+  return getServiceAccountAccessToken_(adminEmail, [
+    'https://www.googleapis.com/auth/admin.directory.user'
+  ]);
+}
+
+function getWorkspaceAdminEmail_(adminEmail) {
+  var resolved = getProperty('ADMIN_EMAIL') || getProperty('WORKSPACE_ADMIN_EMAIL') || getProperty('DEFAULT_ADMIN_EMAIL') || adminEmail || Session.getEffectiveUser().getEmail();
+  Logger.log('[INFO] getWorkspaceAdminEmail resolved=' + (resolved || '(empty)'));
+  if (!resolved) {
+    throw new Error('Workspace 管理者メールが未設定です。Script Properties の ADMIN_EMAIL または WORKSPACE_ADMIN_EMAIL を設定してください。');
+  }
+  return resolved;
+}
+
+function getAdminDirectoryUsers_() {
+  if (typeof AdminDirectory === 'undefined' || !AdminDirectory) {
+    throw new Error('AdminDirectory Advanced Service が未有効です。Apps Script の「サービス」で Admin SDK API を追加してください。');
+  }
+
+  if (!AdminDirectory.Users) {
+    throw new Error('AdminDirectory.Users が利用できません。Apps Script の「サービス」で Admin SDK API が正しく追加されているか確認してください。');
+  }
+
+  return AdminDirectory.Users;
 }
 
 function inviteToSlack(email) {

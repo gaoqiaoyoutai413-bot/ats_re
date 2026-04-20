@@ -23,6 +23,8 @@
 | :--- | :--- | :--- |
 | `NEXT_PUBLIC_GAS_API_URL` | Next.js から GAS Web App を呼ぶ API URL | 画面から GAS API を使う処理が動かない |
 | `NEXT_PUBLIC_INTERVIEWER_EMAIL` | 1次面接の日程調整ページで使う面接官一覧（カンマ区切り） | 1次面接の予約枠が出ない |
+| `NEXT_PUBLIC_APP_NAME` | アプリケーションの名称（例: Nexus ATS） | デフォルト名が表示される |
+| `NEXT_PUBLIC_COMPANY_NAME` | 運営会社名（例: Nexus Inc.） | デフォルト名が表示される |
 
 ### 1-2. GAS (`Script Properties`)
 
@@ -105,6 +107,8 @@
 | `GOOGLE_GENAI_API_KEY` | GAS 側 AI 処理の代替キー名 | `GEMINI_API_KEY` があれば不要 |
 | `ORG_UNIT_PATH` | 新規 Workspace ユーザーの組織部門 | 未設定時は `/` |
 | `DEFAULT_PASSWORD_LENGTH` | 初期パスワード長 | 未設定時は `12` |
+| `APP_NAME` | GAS側のアプリケーション名 | `ATS` がデフォルト |
+| `DEFAULT_TEAM_NAMES` | ダッシュボード等で使うチーム一覧（カンマ区切り） | コード内のデフォルト値を使用 |
 
 ---
 
@@ -138,6 +142,6 @@ AI 系機能は本体業務とは分離されているため、未設定でも A
 
 ## 5. 参考
 
-- [README.md](/Users/yuta/vexum/human%20resources/ats/README.md)
-- [docs/SETUP_GUIDE.md](/Users/yuta/vexum/human%20resources/ats/docs/SETUP_GUIDE.md)
-- [gas/Code.gs](/Users/yuta/vexum/human%20resources/ats/gas/Code.gs)
+- [README.md](../README.md)
+- [docs/SETUP_GUIDE.md](./SETUP_GUIDE.md)
+- [gas/Code.gs](../gas/Code.gs)

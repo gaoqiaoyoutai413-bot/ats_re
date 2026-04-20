@@ -684,7 +684,7 @@ function ApplicantDrawer({ applicant, allApplicants, onClose, onUpdated }: { app
                                 { id: 'grit', label: 'グリット力', value: grit, setter: setGrit, score: gritScore, scoreSetter: setGritScore },
                                 { id: 'client', label: 'クライアントワーク適性', value: clientAptitude, setter: setClientAptitude, score: clientAptitudeScore, scoreSetter: setClientAptitudeScore },
                                 { id: 'intelligence', label: '地頭とAIへの感度', value: intelligenceAi, setter: setIntelligenceAi, score: intelligenceAiScore, scoreSetter: setIntelligenceAiScore },
-                                { id: 'vexum', label: 'VEXUM適正', value: vexumFit, setter: setVexumFit, score: vexumFitScore, scoreSetter: setVexumFitScore },
+                                { id: 'vexum', label: 'カルチャーフィット', value: vexumFit, setter: setVexumFit, score: vexumFitScore, scoreSetter: setVexumFitScore },
                             ].map((item) => (
                                 <div key={item.id} className="space-y-2">
                                     <div className="flex items-center justify-between">
@@ -1465,7 +1465,7 @@ export default function DashboardPage() {
                 <div className="lg:hidden bg-white px-4 py-3 flex items-center justify-between border-b border-gray-100 shadow-sm sticky top-0 z-30">
                     <div className="flex items-center gap-2">
                         <div className="bg-gray-900 p-1.5 rounded-lg">
-                            <img src="/logo.png" alt="VEXUM Logo" className="h-4 w-auto grayscale invert" />
+                            <img src="/brand-mark.svg" alt="App logo" className="h-4 w-auto grayscale invert" />
                         </div>
                         <span className="font-black text-lg tracking-tighter uppercase text-gray-900">ATS</span>
                     </div>
@@ -1480,7 +1480,7 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between mb-10 px-2">
                         <div className="flex items-center gap-3">
                             <div className="bg-white p-2 rounded-xl shadow-lg shadow-black/20">
-                                <img src="/logo.png" alt="VEXUM Logo" className="h-6 w-auto" />
+                                <img src="/brand-mark.svg" alt="App logo" className="h-6 w-auto" />
                             </div>
                             <span className="text-white font-black text-xl tracking-tighter uppercase">ATS</span>
                         </div>

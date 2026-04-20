@@ -317,13 +317,13 @@ function SchedulePage() {
                             {/* ヘッダー部分 */}
                             <div className="flex flex-col items-center justify-center border-b-[3px] border-gray-900 pb-3 mb-6 relative">
                                 {/* ロゴを挿入 */}
-                                <img src="/logo.png" alt="VEXUM Logo" className="h-[28px] md:h-[35px] object-contain grayscale mix-blend-multiply opacity-80 mb-1" />
+                                <img src="/brand-mark.svg" alt="App logo" className="h-[28px] md:h-[35px] object-contain grayscale mix-blend-multiply opacity-80 mb-1" />
                                 <h3 className="font-serif text-4xl xl:text-5xl font-black text-gray-900 tracking-tighter uppercase mt-1 text-center">
-                                    The VEXUM Times
+                                    The ATS Times
                                 </h3>
                                 <div className="w-full flex justify-between items-center text-[10px] md:text-xs font-bold text-gray-800 uppercase tracking-widest mt-3 border-t border-b border-gray-400 py-1.5">
                                     <span>Vol. 1</span>
-                                    <span>株式会社VEXUMのご紹介</span>
+                                    <span>プロダクト紹介</span>
                                     <span>SPECIAL EDITION</span>
                                 </div>
                             </div>
@@ -426,7 +426,7 @@ function SchedulePage() {
                                     <div>
                                         <h4 className="font-serif font-black text-base mb-2 border-l-[3px] border-gray-900 pl-2 leading-[1.3]">学生を「アシスタント」<br />扱いにしない</h4>
                                         <p className="text-[11px] leading-[1.7] text-justify text-gray-800 font-serif">
-                                            VEXUMのインターンは、資料作成などの補助業務ではなく、一人の「AI担当者」として企業の経営層へ提案したり現場の仕組みを構築したりするプロの役割を担います。この実戦経験を経て、卒業生はデロイトトーマツ、PwC等へのトップファームへ多数輩出されています。
+                                            このインターンでは、補助作業だけでなく、AI 活用や業務改善の提案を担う実践的な役割を想定しています。公開版では特定企業の実績紹介を外し、汎用的な紹介文に差し替えています。
                                         </p>
                                     </div>
                                     <div className="p-4 border border-gray-400 relative font-serif" style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.03), transparent)' }}>
@@ -444,14 +444,14 @@ function SchedulePage() {
                                 {/* 右: AD リンク */}
                                 <div className="md:col-span-4 flex flex-col gap-4 justify-center">
                                     {/* AD 1 */}
-                                    <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://vexum.co.jp"} target="_blank" rel="noreferrer" className="block border-[3px] border-gray-900 p-3 hover:bg-[rgba(0,0,0,0.05)] transition-colors group relative overflow-hidden" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.02), transparent)' }}>
+                                    <a href={process.env.NEXT_PUBLIC_PROMO_WEBSITE_URL || "https://example.com"} target="_blank" rel="noreferrer" className="block border-[3px] border-gray-900 p-3 hover:bg-[rgba(0,0,0,0.05)] transition-colors group relative overflow-hidden" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.02), transparent)' }}>
                                         <div className="absolute top-0 right-0 bg-gray-900 text-[#F4F1EA] text-[8px] font-sans px-1.5 py-0.5">AD</div>
                                         <div className="flex items-center gap-2 mb-1.5">
                                             <Globe className="w-5 h-5 text-gray-900 group-hover:text-blue-700 transition-colors shrink-0" />
                                             <h5 className="font-black text-[13px] uppercase font-serif tracking-wide border-b border-gray-900 pb-0.5">公式WEBサイト</h5>
                                         </div>
                                         <p className="text-[10px] leading-snug text-gray-700 font-sans mt-0.5">
-                                            VEXUMの事業内容やメンバー紹介、ミッションなどを詳しく紹介しています。
+                                            会社概要やプロダクト紹介を掲載するための差し替え用リンクです。
                                         </p>
                                     </a>
                                     {/* AD 2 */}
@@ -502,7 +502,7 @@ function SchedulePage() {
                 <div className="pt-16 pb-12 px-6 text-center text-white">
                     <div className="flex justify-center mb-8">
                         <div className="bg-white p-4 rounded-[1.5rem] shadow-2xl shadow-blue-900/40">
-                            <img src="/logo.png" alt="VEXUM Logo" className="h-10 w-auto" />
+                            <img src="/brand-mark.svg" alt="App logo" className="h-10 w-auto" />
                         </div>
                     </div>
                     <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-sm px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest mb-6 border border-white/20">

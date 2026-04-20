@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 
 import MovingBackground from "@/components/MovingBackground";
 import FloatingChatbot from "@/components/FloatingChatbot";
 
-const inter = Inter({ subsets: ["latin"] });
-
 export const metadata: Metadata = {
-    title: "ATS - Recruitment Management System",
+    title: `${process.env.NEXT_PUBLIC_APP_NAME || 'Nexus ATS'} - Recruitment Management System`,
     description: "Advanced Recruitment Management with Google Calendar Integration",
 };
 
@@ -19,7 +16,7 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="ja">
-            <body className={inter.className}>
+            <body className="antialiased">
                 {children}
                 <MovingBackground opacity={0.04} />
                 <FloatingChatbot />
